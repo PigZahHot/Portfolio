@@ -16,7 +16,7 @@ export const profile = {
   callsign: 'CW-OLIVA',
   role: 'Full-Stack & Computer Vision Engineer',
   tagline:
-    'Engineering high-reliability full-stack applications, real-time computer vision systems, and interactive 3D WebGL experiences.',
+  'Engineering high-reliability full-stack applications, real-time computer vision systems, and interactive 3D WebGL experiences.',
   status: 'OPEN TO NEW MISSIONS',
 } as const;
 
@@ -166,7 +166,7 @@ export const projects: ProjectItem[] = [
     title: 'BARK (Board Assessment Review Kit)',
     tagline: 'Full-stack academic review & mock board examination telemetry system.',
     description:
-      'A comprehensive mock board examination platform featuring question banks, adaptive test modes, real-time analytics, and LaTeX equation rendering. Integrated with Cloudflare R2 for fast asset delivery and Supabase PostgreSQL for persistent state.',
+    'A comprehensive mock board examination platform featuring question banks, adaptive test modes, real-time analytics, and LaTeX equation rendering. Integrated with Cloudflare R2 for fast asset delivery and Supabase PostgreSQL for persistent state.',
     stack: ['Next.js App Router', 'React', 'PostgreSQL (Supabase)', 'Cloudflare R2', 'MathLive', 'Tailwind CSS'],
     metrics: [
       { label: 'Latency', value: '<60ms' },
@@ -181,7 +181,7 @@ export const projects: ProjectItem[] = [
     title: 'On-Device Dark Pattern Detector',
     tagline: 'Real-time UI deceptive design detection powered by on-device computer vision.',
     description:
-      'Undergraduate CS capstone system deploying YOLOv11n object detection models quantized for mobile hardware via TensorFlow Lite. Features temporal heuristics and bounding box regression to identify deceptive UI patterns live on Android displays without cloud round-trips.',
+    'Undergraduate CS capstone system deploying YOLOv11n object detection models quantized for mobile hardware via TensorFlow Lite. Features temporal heuristics and bounding box regression to identify deceptive UI patterns live on Android displays without cloud round-trips.',
     stack: ['YOLOv11n', 'TensorFlow Lite', 'Python', 'Android SDK', 'Computer Vision', 'PyTorch'],
     metrics: [
       { label: 'Inference', value: '~24ms' },
@@ -196,7 +196,7 @@ export const projects: ProjectItem[] = [
     title: 'Interactive 3D Orbital Portfolio',
     tagline: 'Procedural WebGL aerospace telemetry and interactive stellar systems.',
     description:
-      'High-performance 3D portfolio featuring rim-lit celestial mechanics, asteroid belts, orbital inclination, reactive telemetry waveforms, and micro-particle comet cursor trails engineered with React Three Fiber, Three.js, and Next.js 16.',
+    'High-performance 3D portfolio featuring rim-lit celestial mechanics, asteroid belts, orbital inclination, reactive telemetry waveforms, and micro-particle comet cursor trails engineered with React Three Fiber, Three.js, and Next.js 16.',
     stack: ['Next.js 16', 'React Three Fiber', 'Three.js', 'TypeScript', 'Tailwind CSS', 'Framer Motion'],
     metrics: [
       { label: 'Target FPS', value: '60 FPS' },

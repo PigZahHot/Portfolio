@@ -350,11 +350,11 @@ function CentralCore({ paused }: { paused: boolean }) {
       innerRef.current.rotation.y -= dt * 0.4;
       innerRef.current.rotation.z += dt * 0.2;
     }
-    if (ringRef.current) {
-      ringRef.current.rotation.z += dt * 0.18;
-      ringRef.current.rotation.x += dt * 0.08;
-    }
-  });
+      if (ringRef.current) {
+        ringRef.current.rotation.z += dt * 0.18;
+        ringRef.current.rotation.x += dt * 0.08;
+      }
+    });
 
   return (
     <group>
@@ -374,22 +374,22 @@ function CentralCore({ paused }: { paused: boolean }) {
         <meshBasicMaterial color="#0891B2" wireframe transparent opacity={0.45} />
       </mesh>
 
-      {/* Halo concentric ring */}
-      <mesh ref={ringRef} rotation={[Math.PI / 2.8, 0.1, 0]}>
-        <ringGeometry args={[1.65, 1.78, 64]} />
-        <meshBasicMaterial color="#38bdf8" transparent opacity={0.35} side={THREE.DoubleSide} />
-      </mesh>
+        {/* Halo concentric ring */}
+        <mesh ref={ringRef} rotation={[Math.PI / 2.8, 0.1, 0]}>
+          <ringGeometry args={[1.65, 1.78, 64]} />
+          <meshBasicMaterial color="#38bdf8" transparent opacity={0.35} side={THREE.DoubleSide} />
+        </mesh>
 
-      {/* Orbiting rock/ice debris halo */}
-      <DebrisBelt
-        count={120}
-        innerRadius={2.0}
-        outerRadius={2.7}
-        color="#67e8f9"
-        seed={4201}
-        speed={0.22}
-        paused={paused}
-      />
+        {/* Orbiting rock/ice debris halo */}
+        <DebrisBelt
+          count={120}
+          innerRadius={2.0}
+          outerRadius={2.7}
+          color="#67e8f9"
+          seed={4201}
+          speed={0.22}
+          paused={paused}
+        />
     </group>
   );
 }
@@ -408,261 +408,261 @@ interface OrbitNodeProps {
 
 const RING_SEGMENTS = 160;
 
-function OrbitNode({ node, active, paused, clockRef, seed }: OrbitNodeProps) {
-  const bodyRef = useRef<THREE.Group>(null);
-  const planetMeshRef = useRef<THREE.Mesh>(null);
-  const planetRingRef = useRef<THREE.Mesh>(null);
-  const haloLineRef = useRef<THREE.LineLoop>(null);
-  const ringMaterialRef = useRef<THREE.LineBasicMaterial>(null);
+  function OrbitNode({ node, active, paused, clockRef, seed }: OrbitNodeProps) {
+    const bodyRef = useRef<THREE.Group>(null);
+    const planetMeshRef = useRef<THREE.Mesh>(null);
+    const planetRingRef = useRef<THREE.Mesh>(null);
+    const haloLineRef = useRef<THREE.LineLoop>(null);
+    const ringMaterialRef = useRef<THREE.LineBasicMaterial>(null);
 
-  const ringGeometry = useMemo(() => {
-    const a = node.orbitRadius;
-    const b = a * node.minorRatio;
-    const points: THREE.Vector3[] = [];
-    for (let i = 0; i < RING_SEGMENTS; i++) {
-      const theta = (i / RING_SEGMENTS) * Math.PI * 2;
-      points.push(new THREE.Vector3(a * Math.cos(theta), 0, b * Math.sin(theta)));
-    }
-    return new THREE.BufferGeometry().setFromPoints(points);
-  }, [node]);
+    const ringGeometry = useMemo(() => {
+      const a = node.orbitRadius;
+      const b = a * node.minorRatio;
+      const points: THREE.Vector3[] = [];
+      for (let i = 0; i < RING_SEGMENTS; i++) {
+        const theta = (i / RING_SEGMENTS) * Math.PI * 2;
+        points.push(new THREE.Vector3(a * Math.cos(theta), 0, b * Math.sin(theta)));
+      }
+      return new THREE.BufferGeometry().setFromPoints(points);
+    }, [node]);
 
-  const haloGeometry = useMemo(() => {
-    const points: THREE.Vector3[] = [];
-    const r = node.size * 1.55;
-    for (let i = 0; i <= 64; i++) {
-      const theta = (i / 64) * Math.PI * 2;
-      points.push(new THREE.Vector3(r * Math.cos(theta), 0, r * Math.sin(theta)));
-    }
-    return new THREE.BufferGeometry().setFromPoints(points);
-  }, [node.size]);
+    const haloGeometry = useMemo(() => {
+      const points: THREE.Vector3[] = [];
+      const r = node.size * 1.55;
+      for (let i = 0; i <= 64; i++) {
+        const theta = (i / 64) * Math.PI * 2;
+        points.push(new THREE.Vector3(r * Math.cos(theta), 0, r * Math.sin(theta)));
+      }
+      return new THREE.BufferGeometry().setFromPoints(points);
+    }, [node.size]);
 
-  useEffect(
-    () => () => {
-      ringGeometry.dispose();
-      haloGeometry.dispose();
-    },
-    [ringGeometry, haloGeometry],
-  );
+    useEffect(
+      () => () => {
+        ringGeometry.dispose();
+        haloGeometry.dispose();
+      },
+      [ringGeometry, haloGeometry],
+    );
 
-  const initialPosition = orbitLocalPosition(node, 0);
+    const initialPosition = orbitLocalPosition(node, 0);
 
-  useFrame((_, delta) => {
-    const dt = Math.min(delta, MAX_DT);
+    useFrame((_, delta) => {
+      const dt = Math.min(delta, MAX_DT);
 
-    const body = bodyRef.current;
-    if (body) {
-      const [x, y, z] = orbitLocalPosition(node, clockRef.current);
-      body.position.set(x, y, z);
-      body.scale.setScalar(THREE.MathUtils.damp(body.scale.x, active ? 1.45 : 1, 5, dt));
-    }
+      const body = bodyRef.current;
+      if (body) {
+        const [x, y, z] = orbitLocalPosition(node, clockRef.current);
+        body.position.set(x, y, z);
+        body.scale.setScalar(THREE.MathUtils.damp(body.scale.x, active ? 1.45 : 1, 5, dt));
+      }
 
-    const planet = planetMeshRef.current;
-    if (planet && !paused) {
-      planet.rotation.y += dt * 0.45;
-      planet.rotation.x += dt * 0.15;
-    }
+        const planet = planetMeshRef.current;
+        if (planet && !paused) {
+          planet.rotation.y += dt * 0.45;
+          planet.rotation.x += dt * 0.15;
+        }
 
-    const planetRing = planetRingRef.current;
-    if (planetRing && !paused) {
-      planetRing.rotation.z += dt * 0.3;
-    }
+        const planetRing = planetRingRef.current;
+        if (planetRing && !paused) {
+          planetRing.rotation.z += dt * 0.3;
+        }
 
-    const haloLine = haloLineRef.current;
-    if (haloLine && !paused) {
-      haloLine.rotation.y += dt * 0.2;
-    }
+        const haloLine = haloLineRef.current;
+        if (haloLine && !paused) {
+          haloLine.rotation.y += dt * 0.2;
+        }
 
-    const ring = ringMaterialRef.current;
-    if (ring) {
-      ring.opacity = THREE.MathUtils.damp(ring.opacity, active ? 0.75 : 0.2, 4, dt);
-    }
-  });
+        const ring = ringMaterialRef.current;
+        if (ring) {
+          ring.opacity = THREE.MathUtils.damp(ring.opacity, active ? 0.75 : 0.2, 4, dt);
+        }
+      });
 
-  return (
-    <group rotation={[node.inclination, 0, 0]}>
-      {/* Global elliptical orbit path */}
-      <lineLoop geometry={ringGeometry}>
-        <lineBasicMaterial ref={ringMaterialRef} color={node.color} transparent opacity={0.2} />
-      </lineLoop>
-
-      {/* Planet node body */}
-      <group ref={bodyRef} position={initialPosition}>
-        {/* Solid rim-lit sphere planet */}
-        <mesh ref={planetMeshRef}>
-          <sphereGeometry args={[node.size, 48, 48]} />
-          <meshStandardMaterial
-            color="#0f172a"
-            roughness={0.85}
-            metalness={0.2}
-            emissive={node.color}
-            emissiveIntensity={active ? 0.22 : 0.08}
-          />
-        </mesh>
-
-        {/* Inner subtle core glow */}
-        <mesh>
-          <sphereGeometry args={[node.size * 0.28, 24, 24]} />
-          <meshBasicMaterial color={node.color} transparent opacity={0.8} />
-        </mesh>
-
-        {/* Concentric planetary RingGeometry */}
-        <mesh
-          ref={planetRingRef}
-          rotation={[Math.PI / 3.2, 0.2, 0]}
-        >
-          <ringGeometry args={[node.size * 1.35, node.size * 1.55, 48]} />
-          <meshBasicMaterial
-            color={node.color}
-            transparent
-            opacity={active ? 0.45 : 0.25}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
-
-        {/* Concentric LineLoop halo */}
-        <lineLoop ref={haloLineRef} geometry={haloGeometry}>
-          <lineBasicMaterial
-            color={node.color}
-            transparent
-            opacity={active ? 0.5 : 0.2}
-          />
+    return (
+      <group rotation={[node.inclination, 0, 0]}>
+        {/* Global elliptical orbit path */}
+        <lineLoop geometry={ringGeometry}>
+          <lineBasicMaterial ref={ringMaterialRef} color={node.color} transparent opacity={0.2} />
         </lineLoop>
 
-        {/* Orbiting rock/ice debris particles */}
-        <DebrisBelt
-          count={45}
-          innerRadius={node.size * 1.7}
-          outerRadius={node.size * 2.2}
-          color={node.color}
-          seed={seed}
-          speed={0.4}
-          paused={paused}
-        />
+        {/* Planet node body */}
+        <group ref={bodyRef} position={initialPosition}>
+            {/* Solid rim-lit sphere planet */}
+            <mesh ref={planetMeshRef}>
+              <sphereGeometry args={[node.size, 48, 48]} />
+              <meshStandardMaterial
+                color="#0f172a"
+                roughness={0.85}
+                metalness={0.2}
+                emissive={node.color}
+                emissiveIntensity={active ? 0.22 : 0.08}
+              />
+            </mesh>
+
+            {/* Inner subtle core glow */}
+            <mesh>
+              <sphereGeometry args={[node.size * 0.28, 24, 24]} />
+              <meshBasicMaterial color={node.color} transparent opacity={0.8} />
+            </mesh>
+
+            {/* Concentric planetary RingGeometry */}
+            <mesh
+              ref={planetRingRef}
+              rotation={[Math.PI / 3.2, 0.2, 0]}
+            >
+              <ringGeometry args={[node.size * 1.35, node.size * 1.55, 48]} />
+              <meshBasicMaterial
+                color={node.color}
+                transparent
+                opacity={active ? 0.45 : 0.25}
+                side={THREE.DoubleSide}
+              />
+            </mesh>
+
+            {/* Concentric LineLoop halo */}
+            <lineLoop ref={haloLineRef} geometry={haloGeometry}>
+              <lineBasicMaterial
+                color={node.color}
+                transparent
+                opacity={active ? 0.5 : 0.2}
+              />
+            </lineLoop>
+
+            {/* Orbiting rock/ice debris particles */}
+            <DebrisBelt
+              count={45}
+              innerRadius={node.size * 1.7}
+              outerRadius={node.size * 2.2}
+              color={node.color}
+              seed={seed}
+              speed={0.4}
+              paused={paused}
+            />
+        </group>
       </group>
-    </group>
-  );
-}
-
-function OrbitSystem({
-  activeSection,
-  paused,
-  clockRef,
-}: {
-  activeSection: SectionId;
-  paused: boolean;
-  clockRef: RefObject<number>;
-}) {
-  return (
-    /* Diagonal orbital plane tilt */
-    <group rotation={[0.22, -0.18, -0.32]}>
-      {celestialNodes.map((node, i) => (
-        <OrbitNode
-          key={node.id}
-          node={node}
-          active={activeSection === node.id}
-          paused={paused}
-          clockRef={clockRef}
-          seed={3000 + i * 77}
-        />
-      ))}
-    </group>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/*  Cursor trail - Dense comet stream of 80-120 additive micro-particles      */
-/* -------------------------------------------------------------------------- */
-
-const TRAIL_COUNT = 110;
-const TRAIL_DEPTH = 14;
-
-const TRAIL_VERTEX = /* glsl */ `
-  uniform float uPixelRatio;
-  attribute float aLife;
-  attribute float aSize;
-  varying float vLife;
-
-  void main() {
-    vLife = aLife;
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    // Micro-particle sizing with distance attenuation and smooth alpha falloff
-    gl_PointSize = aSize * uPixelRatio * (12.0 / max(-mv.z, 0.1)) * (0.2 + 0.8 * aLife);
-    gl_Position = projectionMatrix * mv;
-  }
-`;
-
-const TRAIL_FRAGMENT = /* glsl */ `
-  varying float vLife;
-
-  void main() {
-    float d = length(gl_PointCoord - vec2(0.5));
-    // Crisp icy-white to cyan comet tail falloff
-    float a = smoothstep(0.5, 0.0, d) * vLife * vLife;
-    if (a < 0.005) discard;
-    vec3 cometColor = mix(vec3(0.22, 0.83, 0.96), vec3(0.92, 0.98, 1.0), vLife * 0.8);
-    gl_FragColor = vec4(cometColor, a * 0.95);
-  }
-`;
-
-function CursorTrail({ pointerRef, paused }: PointerProps & { paused: boolean }) {
-  const { geometry, material, sim } = useMemo(() => {
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute(
-      'position',
-      new THREE.BufferAttribute(new Float32Array(TRAIL_COUNT * 3), 3),
     );
-    geometry.setAttribute('aLife', new THREE.BufferAttribute(new Float32Array(TRAIL_COUNT), 1));
+  }
 
-    const sizes = new Float32Array(TRAIL_COUNT);
-    for (let i = 0; i < TRAIL_COUNT; i++) {
-      sizes[i] = 12.0 + Math.random() * 10.0;
+  function OrbitSystem({
+    activeSection,
+    paused,
+    clockRef,
+  }: {
+    activeSection: SectionId;
+    paused: boolean;
+    clockRef: RefObject<number>;
+  }) {
+    return (
+          /* Diagonal orbital plane tilt */
+          <group rotation={[0.22, -0.18, -0.32]}>
+            {celestialNodes.map((node, i) => (
+              <OrbitNode
+                key={node.id}
+                node={node}
+                active={activeSection === node.id}
+                paused={paused}
+                clockRef={clockRef}
+                seed={3000 + i * 77}
+              />
+            ))}
+          </group>
+        );
+}
+
+        /* -------------------------------------------------------------------------- */
+        /*  Cursor trail - Dense comet stream of 80-120 additive micro-particles      */
+        /* -------------------------------------------------------------------------- */
+
+        const TRAIL_COUNT = 110;
+        const TRAIL_DEPTH = 14;
+
+        const TRAIL_VERTEX = /* glsl */ `
+        uniform float uPixelRatio;
+        attribute float aLife;
+        attribute float aSize;
+        varying float vLife;
+
+        void main() {
+          vLife = aLife;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        // Micro-particle sizing with distance attenuation and smooth alpha falloff
+        gl_PointSize = aSize * uPixelRatio * (12.0 / max(-mv.z, 0.1)) * (0.2 + 0.8 * aLife);
+        gl_Position = projectionMatrix * mv;
+  }
+        `;
+
+        const TRAIL_FRAGMENT = /* glsl */ `
+        varying float vLife;
+
+        void main() {
+          float d = length(gl_PointCoord - vec2(0.5));
+        // Crisp icy-white to cyan comet tail falloff
+        float a = smoothstep(0.5, 0.0, d) * vLife * vLife;
+        if (a < 0.005) discard;
+        vec3 cometColor = mix(vec3(0.22, 0.83, 0.96), vec3(0.92, 0.98, 1.0), vLife * 0.8);
+        gl_FragColor = vec4(cometColor, a * 0.95);
+  }
+        `;
+
+        function CursorTrail({pointerRef, paused}: PointerProps & {paused: boolean }) {
+  const {geometry, material, sim} = useMemo(() => {
+    const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute(
+        'position',
+        new THREE.BufferAttribute(new Float32Array(TRAIL_COUNT * 3), 3),
+        );
+        geometry.setAttribute('aLife', new THREE.BufferAttribute(new Float32Array(TRAIL_COUNT), 1));
+
+        const sizes = new Float32Array(TRAIL_COUNT);
+        for (let i = 0; i < TRAIL_COUNT; i++) {
+          sizes[i] = 12.0 + Math.random() * 10.0;
     }
-    geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+        geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
 
-    const material = new THREE.ShaderMaterial({
-      uniforms: { uPixelRatio: { value: 1 } },
-      vertexShader: TRAIL_VERTEX,
-      fragmentShader: TRAIL_FRAGMENT,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
+        const material = new THREE.ShaderMaterial({
+          uniforms: {uPixelRatio: {value: 1 } },
+        vertexShader: TRAIL_VERTEX,
+        fragmentShader: TRAIL_FRAGMENT,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
     });
 
-    const sim = {
-      velocities: new Float32Array(TRAIL_COUNT * 3),
-      head: 0,
-      lastX: 0,
-      lastY: 0,
-      hasLast: false,
-      tmp: new THREE.Vector3(),
+        const sim = {
+          velocities: new Float32Array(TRAIL_COUNT * 3),
+        head: 0,
+        lastX: 0,
+        lastY: 0,
+        hasLast: false,
+        tmp: new THREE.Vector3(),
     };
 
-    return { geometry, material, sim };
+        return {geometry, material, sim};
   }, []);
 
-  useEffect(
+        useEffect(
     () => () => {
-      geometry.dispose();
-      material.dispose();
+          geometry.dispose();
+        material.dispose();
     },
-    [geometry, material],
-  );
+        [geometry, material],
+        );
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, MAX_DT);
-    const pointer = pointerRef.current;
-    const positionAttr = geometry.getAttribute('position') as THREE.BufferAttribute;
-    const lifeAttr = geometry.getAttribute('aLife') as THREE.BufferAttribute;
-    const positions = positionAttr.array as Float32Array;
-    const life = lifeAttr.array as Float32Array;
-    const velocities = sim.velocities;
-    let dirty = false;
+        const pointer = pointerRef.current;
+        const positionAttr = geometry.getAttribute('position') as THREE.BufferAttribute;
+        const lifeAttr = geometry.getAttribute('aLife') as THREE.BufferAttribute;
+        const positions = positionAttr.array as Float32Array;
+        const life = lifeAttr.array as Float32Array;
+        const velocities = sim.velocities;
+        let dirty = false;
 
-    if (!paused && pointer.active) {
+        if (!paused && pointer.active) {
       const dx = pointer.x - sim.lastX;
-      const dy = pointer.y - sim.lastY;
+        const dy = pointer.y - sim.lastY;
       if (!sim.hasLast || dx * dx + dy * dy > 0.000015) {
-        sim.lastX = pointer.x;
+          sim.lastX = pointer.x;
         sim.lastY = pointer.y;
         sim.hasLast = true;
 
@@ -674,21 +674,21 @@ function CursorTrail({ pointerRef, paused }: PointerProps & { paused: boolean })
         const spawnCount = 3;
         for (let n = 0; n < spawnCount; n++) {
           const i = sim.head;
-          sim.head = (i + 1) % TRAIL_COUNT;
-          const spread = 0.12;
-          positions[i * 3] = sim.tmp.x + (Math.random() - 0.5) * spread;
-          positions[i * 3 + 1] = sim.tmp.y + (Math.random() - 0.5) * spread;
-          positions[i * 3 + 2] = sim.tmp.z + (Math.random() - 0.5) * spread;
-          velocities[i * 3] = (Math.random() - 0.5) * 0.45;
-          velocities[i * 3 + 1] = (Math.random() - 0.5) * 0.45;
-          velocities[i * 3 + 2] = (Math.random() - 0.5) * 0.45;
-          life[i] = 1.0;
+        sim.head = (i + 1) % TRAIL_COUNT;
+        const spread = 0.12;
+        positions[i * 3] = sim.tmp.x + (Math.random() - 0.5) * spread;
+        positions[i * 3 + 1] = sim.tmp.y + (Math.random() - 0.5) * spread;
+        positions[i * 3 + 2] = sim.tmp.z + (Math.random() - 0.5) * spread;
+        velocities[i * 3] = (Math.random() - 0.5) * 0.45;
+        velocities[i * 3 + 1] = (Math.random() - 0.5) * 0.45;
+        velocities[i * 3 + 2] = (Math.random() - 0.5) * 0.45;
+        life[i] = 1.0;
         }
         dirty = true;
       }
     }
 
-    for (let i = 0; i < TRAIL_COUNT; i++) {
+        for (let i = 0; i < TRAIL_COUNT; i++) {
       if (life[i] > 0) {
         life[i] = Math.max(0, life[i] - dt * 1.35);
         positions[i * 3] += velocities[i * 3] * dt;
@@ -698,205 +698,205 @@ function CursorTrail({ pointerRef, paused }: PointerProps & { paused: boolean })
       }
     }
 
-    if (dirty) {
-      positionAttr.needsUpdate = true;
-      lifeAttr.needsUpdate = true;
+        if (dirty) {
+          positionAttr.needsUpdate = true;
+        lifeAttr.needsUpdate = true;
     }
-    material.uniforms.uPixelRatio.value = state.gl.getPixelRatio();
+        material.uniforms.uPixelRatio.value = state.gl.getPixelRatio();
   });
 
-  return <points geometry={geometry} material={material} frustumCulled={false} />;
+        return <points geometry={geometry} material={material} frustumCulled={false} />;
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Camera rig - parallax + offset inspection framing                         */
-/* -------------------------------------------------------------------------- */
+        /* -------------------------------------------------------------------------- */
+        /*  Camera rig - parallax + offset inspection framing                         */
+        /* -------------------------------------------------------------------------- */
 
-const OVERVIEW_POSITION = new THREE.Vector3(0, 8, 18);
-const WORLD_UP = new THREE.Vector3(0, 1, 0);
-const FOV = 45;
-const SYSTEM_ROTATION = new THREE.Euler(0.22, -0.18, -0.32);
+        const OVERVIEW_POSITION = new THREE.Vector3(0, 8, 18);
+        const WORLD_UP = new THREE.Vector3(0, 1, 0);
+        const FOV = 45;
+        const SYSTEM_ROTATION = new THREE.Euler(0.22, -0.18, -0.32);
 
-function CameraRig({
-  activeSection,
-  paused,
-  clockRef,
-  pointerRef,
+        function CameraRig({
+          activeSection,
+          paused,
+          clockRef,
+          pointerRef,
 }: PointerProps & {
-  activeSection: SectionId;
-  paused: boolean;
-  clockRef: RefObject<number>;
+          activeSection: SectionId;
+        paused: boolean;
+        clockRef: RefObject<number>;
 }) {
   const camera = useThree((state) => state.camera);
   const size = useThree((state) => state.size);
 
-  const scratch = useMemo(
+          const scratch = useMemo(
     () => ({
-      desiredPos: new THREE.Vector3(),
-      desiredLook: new THREE.Vector3(),
-      look: new THREE.Vector3(),
-      nodePos: new THREE.Vector3(),
-      outward: new THREE.Vector3(),
-      forward: new THREE.Vector3(),
-      right: new THREE.Vector3(),
-      camRight: new THREE.Vector3(),
-      camUp: new THREE.Vector3(),
-      ready: false,
+            desiredPos: new THREE.Vector3(),
+          desiredLook: new THREE.Vector3(),
+          look: new THREE.Vector3(),
+          nodePos: new THREE.Vector3(),
+          outward: new THREE.Vector3(),
+          forward: new THREE.Vector3(),
+          right: new THREE.Vector3(),
+          camRight: new THREE.Vector3(),
+          camUp: new THREE.Vector3(),
+          ready: false,
     }),
-    [],
-  );
+          [],
+          );
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, MAX_DT);
-    const aspect = size.width / Math.max(size.height, 1);
+          const aspect = size.width / Math.max(size.height, 1);
     const wide = size.width >= 1024;
-    const fit = aspect < 1.4 ? Math.min(1.4 / aspect, 2.2) : 1;
+          const fit = aspect < 1.4 ? Math.min(1.4 / aspect, 2.2) : 1;
 
-    const { desiredPos, desiredLook, nodePos, outward, forward, right } = scratch;
-    const node = activeSection === 'overview' ? null : nodesById[activeSection];
+          const {desiredPos, desiredLook, nodePos, outward, forward, right} = scratch;
+          const node = activeSection === 'overview' ? null : nodesById[activeSection];
 
-    if (node) {
+          if (node) {
       // Calculate local orbit position, then transform by the orbital tilt
       const [nx, ny, nz] = orbitPosition(node, clockRef.current);
-      nodePos.set(nx, ny, nz).applyEuler(SYSTEM_ROTATION);
-      outward.set(nodePos.x, 0, nodePos.z);
-      if (outward.lengthSq() < 0.0001) outward.set(0, 0, 1);
-      outward.normalize();
+          nodePos.set(nx, ny, nz).applyEuler(SYSTEM_ROTATION);
+          outward.set(nodePos.x, 0, nodePos.z);
+          if (outward.lengthSq() < 0.0001) outward.set(0, 0, 1);
+          outward.normalize();
 
-      const distance = 7.5 * (wide ? 1 : Math.min(fit, 1.5));
-      desiredPos.copy(nodePos).addScaledVector(outward, distance);
-      desiredPos.y += 2.6;
-      desiredLook.copy(nodePos);
+          const distance = 7.5 * (wide ? 1 : Math.min(fit, 1.5));
+          desiredPos.copy(nodePos).addScaledVector(outward, distance);
+          desiredPos.y += 2.6;
+          desiredLook.copy(nodePos);
 
-      // Frame planet cleanly in center-right open space away from left-side ContentDrawer
-      forward.copy(nodePos).sub(desiredPos).normalize();
-      right.crossVectors(forward, WORLD_UP).normalize();
+          // Frame planet cleanly in center-right open space away from left-side ContentDrawer
+          forward.copy(nodePos).sub(desiredPos).normalize();
+          right.crossVectors(forward, WORLD_UP).normalize();
 
-      // Inspection framing offset: target camera lookAt slightly left (-2.2 in view space)
-      // so node shifts to the open center-right
-      if (wide) {
-        desiredLook.addScaledVector(right, -2.2);
+          // Inspection framing offset: target camera lookAt slightly left (-2.2 in view space)
+          // so node shifts to the open center-right
+          if (wide) {
+          desiredLook.addScaledVector(right, -2.2);
       } else {
-        desiredLook.y -= 1.2;
+          desiredLook.y -= 1.2;
       }
     } else {
-      desiredPos.copy(OVERVIEW_POSITION).multiplyScalar(fit);
-      desiredLook.set(0, 0, 0);
+            desiredPos.copy(OVERVIEW_POSITION).multiplyScalar(fit);
+          desiredLook.set(0, 0, 0);
     }
 
-    const pointer = pointerRef.current;
-    if (!paused && pointer.active) {
-      scratch.camRight.setFromMatrixColumn(camera.matrix, 0);
-      scratch.camUp.setFromMatrixColumn(camera.matrix, 1);
-      desiredPos.addScaledVector(scratch.camRight, pointer.x * 0.9);
-      desiredPos.addScaledVector(scratch.camUp, pointer.y * 0.55);
+          const pointer = pointerRef.current;
+          if (!paused && pointer.active) {
+            scratch.camRight.setFromMatrixColumn(camera.matrix, 0);
+          scratch.camUp.setFromMatrixColumn(camera.matrix, 1);
+          desiredPos.addScaledVector(scratch.camRight, pointer.x * 0.9);
+          desiredPos.addScaledVector(scratch.camUp, pointer.y * 0.55);
     }
 
-    if (!scratch.ready) {
-      camera.position.copy(desiredPos);
-      scratch.look.copy(desiredLook);
-      scratch.ready = true;
+          if (!scratch.ready) {
+            camera.position.copy(desiredPos);
+          scratch.look.copy(desiredLook);
+          scratch.ready = true;
     } else {
-      camera.position.lerp(desiredPos, 1 - Math.exp(-dt * 2.4));
-      scratch.look.lerp(desiredLook, 1 - Math.exp(-dt * 3));
+            camera.position.lerp(desiredPos, 1 - Math.exp(-dt * 2.4));
+          scratch.look.lerp(desiredLook, 1 - Math.exp(-dt * 3));
     }
-    camera.lookAt(scratch.look);
+          camera.lookAt(scratch.look);
   });
 
-  return null;
+          return null;
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Error boundary - if WebGL is unavailable the HTML UI keeps working        */
-/* -------------------------------------------------------------------------- */
+          /* -------------------------------------------------------------------------- */
+          /*  Error boundary - if WebGL is unavailable the HTML UI keeps working        */
+          /* -------------------------------------------------------------------------- */
 
-class CanvasBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
+          class CanvasBoundary extends Component<{ children: ReactNode }, {failed: boolean }> {
+            state = { failed: false };
 
-  static getDerivedStateFromError() {
-    return { failed: true };
+          static getDerivedStateFromError() {
+    return {failed: true };
   }
 
-  componentDidCatch(error: unknown, info: ErrorInfo) {
-    console.warn('[SpaceCanvas] 3D scene disabled:', error, info.componentStack);
+          componentDidCatch(error: unknown, info: ErrorInfo) {
+            console.warn('[SpaceCanvas] 3D scene disabled:', error, info.componentStack);
   }
 
-  render() {
+          render() {
     return this.state.failed ? null : this.props.children;
   }
 }
 
-/* -------------------------------------------------------------------------- */
-/*  Public component                                                          */
-/* -------------------------------------------------------------------------- */
+          /* -------------------------------------------------------------------------- */
+          /*  Public component                                                          */
+          /* -------------------------------------------------------------------------- */
 
-export default function SpaceCanvas({ activeSection, paused, clockRef }: SpaceCanvasProps) {
-  const pointerRef = useRef<PointerState>({ x: 0, y: 0, active: false });
-  const [lowPower, setLowPower] = useState(false);
+          export default function SpaceCanvas({activeSection, paused, clockRef}: SpaceCanvasProps) {
+  const pointerRef = useRef<PointerState>({x: 0, y: 0, active: false });
+            const [lowPower, setLowPower] = useState(false);
 
   // Window-level listener so the parallax & comet trail track across overlays
   useEffect(() => {
     const onMove = (event: PointerEvent) => {
       const pointer = pointerRef.current;
-      pointer.x = (event.clientX / window.innerWidth) * 2 - 1;
-      pointer.y = -((event.clientY / window.innerHeight) * 2 - 1);
-      pointer.active = true;
+            pointer.x = (event.clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -((event.clientY / window.innerHeight) * 2 - 1);
+            pointer.active = true;
     };
-    window.addEventListener('pointermove', onMove, { passive: true });
+            window.addEventListener('pointermove', onMove, {passive: true });
     return () => window.removeEventListener('pointermove', onMove);
   }, []);
 
-  return (
-    <div className="pointer-events-none fixed inset-0 z-0" aria-hidden="true">
-      <CanvasBoundary>
-        <Canvas
-          dpr={lowPower ? 1 : [1, 2]}
-          camera={{ position: [0, 8, 18], fov: FOV }}
-          gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
-        >
-          {/* Deep space fog */}
-          <fogExp2 attach="fog" args={['#030712', 0.022]} />
+            return (
+            <div className="pointer-events-none fixed inset-0 z-0" aria-hidden="true">
+              <CanvasBoundary>
+                <Canvas
+                  dpr={lowPower ? 1 : [1, 2]}
+                  camera={{ position: [0, 8, 18], fov: FOV }}
+                  gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
+                >
+                  {/* Deep space fog */}
+                  <fogExp2 attach="fog" args={['#030712', 0.022]} />
 
-          {/* Key and Rim Lighting for dramatic crescent planet shading */}
-          <ambientLight intensity={0.12} />
-          <directionalLight
-            position={[15, 12, 10]}
-            intensity={2.8}
-            color="#f8fafc"
-          />
-          <directionalLight
-            position={[-15, -8, -12]}
-            intensity={1.9}
-            color="#22d3ee"
-          />
-          <pointLight position={[0, 0, 0]} intensity={1.5} color="#38bdf8" distance={25} />
+                  {/* Key and Rim Lighting for dramatic crescent planet shading */}
+                  <ambientLight intensity={0.12} />
+                  <directionalLight
+                    position={[15, 12, 10]}
+                    intensity={2.8}
+                    color="#f8fafc"
+                  />
+                  <directionalLight
+                    position={[-15, -8, -12]}
+                    intensity={1.9}
+                    color="#22d3ee"
+                  />
+                  <pointLight position={[0, 0, 0]} intensity={1.5} color="#38bdf8" distance={25} />
 
-          {/* Performance monitor */}
-          <PerformanceMonitor onDecline={() => setLowPower(true)} />
-          <SimClock paused={paused} clockRef={clockRef} />
+                  {/* Performance monitor */}
+                  <PerformanceMonitor onDecline={() => setLowPower(true)} />
+                  <SimClock paused={paused} clockRef={clockRef} />
 
-          {/* Deep background nebulae & stars */}
-          <DeepNebulae />
-          <Starfield paused={paused} />
+                  {/* Deep background nebulae & stars */}
+                  <DeepNebulae />
+                  <Starfield paused={paused} />
 
-          {/* Central core & tilted orbital system */}
-          <group rotation={[0.22, -0.18, -0.32]}>
-            <CentralCore paused={paused} />
-          </group>
-          <OrbitSystem activeSection={activeSection} paused={paused} clockRef={clockRef} />
+                  {/* Central core & tilted orbital system */}
+                  <group rotation={[0.22, -0.18, -0.32]}>
+                    <CentralCore paused={paused} />
+                  </group>
+                  <OrbitSystem activeSection={activeSection} paused={paused} clockRef={clockRef} />
 
-          {/* Dense comet cursor trail */}
-          {!lowPower && <CursorTrail pointerRef={pointerRef} paused={paused} />}
+                  {/* Dense comet cursor trail */}
+                  {!lowPower && <CursorTrail pointerRef={pointerRef} paused={paused} />}
 
-          {/* Aerospace camera rig with offset inspection framing */}
-          <CameraRig
-            activeSection={activeSection}
-            paused={paused}
-            clockRef={clockRef}
-            pointerRef={pointerRef}
-          />
-        </Canvas>
-      </CanvasBoundary>
-    </div>
-  );
+                  {/* Aerospace camera rig with offset inspection framing */}
+                  <CameraRig
+                    activeSection={activeSection}
+                    paused={paused}
+                    clockRef={clockRef}
+                    pointerRef={pointerRef}
+                  />
+                </Canvas>
+              </CanvasBoundary>
+            </div>
+            );
 }
