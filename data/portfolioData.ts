@@ -8,16 +8,16 @@ import type {
 } from '@/types/portfolio';
 
 /* -------------------------------------------------------------------------- */
-/*  Profile (sample content - replace with your own)                          */
+/*  Profile                                                                   */
 /* -------------------------------------------------------------------------- */
 
 export const profile = {
   name: 'Carl Wayne Oliva',
-  callsign: 'CW-OLIVA',
-  role: 'Full-Stack & Computer Vision Engineer',
+  callsign: 'COLIVA-01',
+  role: 'Full-Stack Software Engineer',
   tagline:
-  'Engineering high-reliability full-stack applications, real-time computer vision systems, and interactive 3D WebGL experiences.',
-  status: 'OPEN TO NEW MISSIONS',
+    'I build full-stack web applications, offline-first systems, and on-device computer vision pipelines.',
+  status: 'OPEN TO INTERNSHIP & DEV ROLES',
 } as const;
 
 /* -------------------------------------------------------------------------- */
@@ -53,8 +53,8 @@ type OrbitParams = Pick<
 >;
 
 /**
- * Position inside the orbital plane (before the plane is tilted).
- * The ring group in the scene applies the inclination as a rotation.x.
+- Position inside the orbital plane (before the plane is tilted).
+- The ring group in the scene applies the inclination as a rotation.x.
  */
 export function orbitLocalPosition(
   node: OrbitParams,
@@ -101,49 +101,49 @@ const rawNodes: RawNode[] = [
     id: 'projects',
     label: 'PROJECTS',
     codename: 'PRJ-A',
-    orbitRadius: 5,
+    orbitRadius: 6.5,
     minorRatio: 0.8,
-    speed: 0.32,
+    speed: 0.3,
     inclination: 0.12,
     phase: 0.6,
-    color: '#22D3EE',
-    size: 0.62,
+    color: '#e4e4e7',
+    size: 0.46,
   },
   {
     id: 'skills',
     label: 'TECH STACK',
     codename: 'STK-B',
-    orbitRadius: 7.5,
+    orbitRadius: 11,
     minorRatio: 0.82,
-    speed: 0.24,
+    speed: 0.2,
     inclination: -0.16,
     phase: 2.4,
-    color: '#818CF8',
-    size: 0.55,
+    color: '#d4d4d8',
+    size: 0.52,
   },
   {
     id: 'about',
     label: 'ABOUT',
     codename: 'ABT-C',
-    orbitRadius: 10,
+    orbitRadius: 15.5,
     minorRatio: 0.8,
-    speed: 0.18,
+    speed: 0.15,
     inclination: 0.2,
     phase: 4.1,
-    color: '#67E8F9',
-    size: 0.5,
+    color: '#b4b4bb',
+    size: 0.36,
   },
   {
     id: 'contact',
     label: 'CONTACT',
     codename: 'CMS-D',
-    orbitRadius: 12.5,
+    orbitRadius: 20,
     minorRatio: 0.78,
-    speed: 0.13,
+    speed: 0.11,
     inclination: -0.12,
     phase: 5.4,
-    color: '#A5B4FC',
-    size: 0.46,
+    color: '#a1a1aa',
+    size: 0.32,
   },
 ];
 
@@ -162,49 +162,50 @@ export const nodesById = Object.fromEntries(
 
 export const projects: ProjectItem[] = [
   {
-    id: 'bark-review-kit',
+    id: 'bark',
     title: 'BARK (Board Assessment Review Kit)',
-    tagline: 'Full-stack academic review & mock board examination telemetry system.',
+    tagline: 'Role-scoped mock board exam and academic resource platform.',
     description:
-    'A comprehensive mock board examination platform featuring question banks, adaptive test modes, real-time analytics, and LaTeX equation rendering. Integrated with Cloudflare R2 for fast asset delivery and Supabase PostgreSQL for persistent state.',
-    stack: ['Next.js App Router', 'React', 'PostgreSQL (Supabase)', 'Cloudflare R2', 'MathLive', 'Tailwind CSS'],
+      'A full-stack assessment portal built for National University Laguna featuring LaTeX math question authoring, approval workflows, and target-audience academic document sharing backed by Cloudflare R2.',
+    stack: ['Next.js', 'TypeScript', 'Tailwind CSS', 'PostgreSQL', 'Cloudflare R2'],
     metrics: [
-      { label: 'Latency', value: '<60ms' },
       { label: 'Storage', value: 'Cloudflare R2' },
-      { label: 'Math Engine', value: 'LaTeX/MathLive' },
+      { label: 'Editor', value: 'MathLive LaTeX' },
+      { label: 'Access', value: 'Role-Scoped' },
     ],
     liveUrl: 'https://example.com/bark',
-    githubUrl: 'https://github.com/CarlWayneOliva/bark',
+    githubUrl: 'https://github.com/your-handle/bark',
+    logo: '/textures/bulldog.png',
   },
   {
-    id: 'dark-pattern-detector',
-    title: 'On-Device Dark Pattern Detector',
-    tagline: 'Real-time UI deceptive design detection powered by on-device computer vision.',
+    id: 'ddpds',
+    title: 'On-Device Dark Pattern Detection (DDPDS)',
+    tagline: 'Real-time mobile UI dark pattern detection running locally on Android.',
     description:
-    'Undergraduate CS capstone system deploying YOLOv11n object detection models quantized for mobile hardware via TensorFlow Lite. Features temporal heuristics and bounding box regression to identify deceptive UI patterns live on Android displays without cloud round-trips.',
-    stack: ['YOLOv11n', 'TensorFlow Lite', 'Python', 'Android SDK', 'Computer Vision', 'PyTorch'],
+      'Senior Computer Science thesis system trained on a custom 2,509-image, 10-class UI element benchmark (Dataset V6) and profiled for low-latency, privacy-preserving on-device inference.',
+    stack: ['Python', 'Computer Vision', 'Android', 'ADB Profiling'],
     metrics: [
-      { label: 'Inference', value: '~24ms' },
-      { label: 'Model', value: 'YOLOv11n TFLite' },
-      { label: 'Architecture', value: 'On-Device' },
+      { label: 'Dataset', value: '2,509 imgs' },
+      { label: 'Classes', value: '10 UI types' },
+      { label: 'Inference', value: 'On-Device' },
     ],
-    liveUrl: 'https://example.com/dark-pattern-detector',
-    githubUrl: 'https://github.com/CarlWayneOliva/dark-pattern-detector',
+    liveUrl: 'https://example.com/ddpds',
+    githubUrl: 'https://github.com/your-handle/ddpds',
   },
   {
-    id: 'orbital-3d-portfolio',
-    title: 'Interactive 3D Orbital Portfolio',
-    tagline: 'Procedural WebGL aerospace telemetry and interactive stellar systems.',
+    id: 'family-schedule',
+    title: 'Family Schedule PWA',
+    tagline: 'Offline-first household rotation scheduler with automated persistence.',
     description:
-    'High-performance 3D portfolio featuring rim-lit celestial mechanics, asteroid belts, orbital inclination, reactive telemetry waveforms, and micro-particle comet cursor trails engineered with React Three Fiber, Three.js, and Next.js 16.',
-    stack: ['Next.js 16', 'React Three Fiber', 'Three.js', 'TypeScript', 'Tailwind CSS', 'Framer Motion'],
+      'A progressive web app calculating dynamic chore and schedule rotations with a Next.js interface, offline caching, and automated GitHub Actions cron workflows synced to Supabase.',
+    stack: ['Next.js', 'React', 'Supabase', 'PWA', 'GitHub Actions'],
     metrics: [
-      { label: 'Target FPS', value: '60 FPS' },
-      { label: 'Shaders', value: 'Custom GLSL' },
-      { label: 'Aesthetics', value: 'Aerospace HUD' },
+      { label: 'Mode', value: 'Offline-First' },
+      { label: 'Sync', value: 'Cron + Supabase' },
+      { label: 'Install', value: 'Full PWA' },
     ],
-    liveUrl: 'https://carlwayneoliva.dev',
-    githubUrl: 'https://github.com/CarlWayneOliva/portfolio',
+    liveUrl: 'https://example.com/family-schedule',
+    githubUrl: 'https://github.com/your-handle/family-schedule',
   },
 ];
 
@@ -214,20 +215,20 @@ export const projects: ProjectItem[] = [
 
 export const techStack: TechCategory[] = [
   {
-    name: 'CORE & CV',
-    items: ['TypeScript', 'Python', 'PyTorch', 'TensorFlow Lite', 'YOLOv11', 'OpenCV'],
+    name: 'LANGUAGES',
+    items: ['TypeScript', 'JavaScript', 'Python', 'SQL'],
   },
   {
-    name: 'FRONTEND & 3D',
-    items: ['Next.js 16', 'React', 'Three.js', 'React Three Fiber', 'Tailwind CSS', 'Framer Motion'],
+    name: 'FRONTEND',
+    items: ['React', 'Next.js (App Router)', 'Three.js / R3F', 'Tailwind CSS', 'PWA'],
   },
   {
-    name: 'BACKEND & CLOUD',
-    items: ['Node.js', 'FastAPI', 'PostgreSQL (Supabase)', 'Cloudflare R2', 'REST / gRPC'],
+    name: 'BACKEND & DATA',
+    items: ['Node.js', 'Express', 'PostgreSQL', 'Supabase', 'MongoDB'],
   },
   {
-    name: 'TOOLING & DEVOPS',
-    items: ['Git', 'Docker', 'Android Studio', 'Vercel', 'Linux', 'JetBrains'],
+    name: 'CLOUD & TOOLS',
+    items: ['Cloudflare R2', 'GitHub Actions', 'ADB / Profiling', 'Linux / Bash'],
   },
 ];
 
@@ -237,14 +238,14 @@ export const techStack: TechCategory[] = [
 
 export const about = {
   summary: [
-    'I am a Full-Stack and Computer Vision Engineer specializing in reliable web architectures, edge AI inference, and interactive WebGL telemetry interfaces.',
-    'Based in Laguna, Philippines, I bridge robust backends and machine learning pipelines with high-fidelity, responsive client-side experiences.',
+    'I am a 4th-year Computer Science student at National University Laguna specializing in full-stack web and mobile development, database architecture, and on-device computer vision.',
+    'I prefer self-contained, privacy-focused systems—from offline-first progressive web apps to locally profiled Android inference pipelines—backed by empirical metrics.',
   ],
   facts: [
     { label: 'ROLE', value: profile.role },
-    { label: 'LOCATION', value: 'Laguna, Philippines' },
-    { label: 'EXPERIENCE', value: 'Full-Stack & CV' },
-    { label: 'FOCUS', value: 'Next.js, Python, YOLO, 3D WebGL' },
+    { label: 'BASE', value: 'Calamba, Laguna, PH' },
+    { label: 'EDUCATION', value: 'BSCS — NU Laguna' },
+    { label: 'FOCUS', value: 'Full-Stack, Offline-First, CV' },
   ],
 } as const;
 
@@ -255,17 +256,17 @@ export const about = {
 export const contactLinks: ContactLink[] = [
   {
     label: 'EMAIL',
-    value: 'carlwayneoliva@gmail.com',
-    href: 'mailto:carlwayneoliva@gmail.com',
+    value: 'your.email@example.com',
+    href: 'mailto:your.email@example.com',
   },
   {
     label: 'GITHUB',
-    value: 'github.com/CarlWayneOliva',
-    href: 'https://github.com/CarlWayneOliva',
+    value: 'github.com/your-handle',
+    href: 'https://github.com/your-handle',
   },
   {
     label: 'LINKEDIN',
-    value: 'linkedin.com/in/carlwayneoliva',
-    href: 'https://www.linkedin.com/in/carlwayneoliva',
+    value: 'linkedin.com/in/your-handle',
+    href: 'https://www.linkedin.com/in/your-handle',
   },
 ];

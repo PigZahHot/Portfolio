@@ -20,7 +20,7 @@ interface ContentDrawerProps {
 }
 
 const FOCUS_RING =
-  'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400';
+  'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-300';
 
 /* -------------------------------------------------------------------------- */
 /*  Small building blocks                                                     */
@@ -28,7 +28,7 @@ const FOCUS_RING =
 
 function Badge({ children }: { children: ReactNode }) {
   return (
-    <span className="rounded border border-white/10 bg-indigo-900/30 px-2 py-0.5 text-[11px] text-indigo-100">
+    <span className="rounded border border-white/10 bg-zinc-800/60 px-2 py-0.5 text-[11px] text-zinc-200">
       {children}
     </span>
   );
@@ -49,7 +49,7 @@ function ExternalLink({
       target="_blank"
       rel="noopener noreferrer"
       aria-label={`${label} (opens in a new tab)`}
-      className={`rounded border border-[#0891B2]/50 bg-[#0891B2]/10 px-3 py-1.5 text-[11px] tracking-[0.16em] text-cyan-200 transition-colors hover:bg-[#0891B2]/25 ${FOCUS_RING}`}
+      className={`rounded border border-zinc-600/70 bg-zinc-800/50 px-3 py-1.5 text-[11px] tracking-[0.16em] text-zinc-200 transition-colors hover:bg-zinc-700/70 ${FOCUS_RING}`}
     >
       {children}
     </a>
@@ -62,22 +62,30 @@ function ExternalLink({
 
 function ProjectCard({ project, index }: { project: ProjectItem; index: number }) {
   return (
-    <article className="rounded-lg border border-white/10 bg-slate-900/40 p-4">
-      <p className="text-[10px] tracking-[0.22em] text-cyan-400/80">
-        {`MISSION ${String(index + 1).padStart(2, '0')}`}
-      </p>
-      <h3 className="mt-1 text-base font-semibold text-slate-100">{project.title}</h3>
-      <p className="mt-1 text-sm text-cyan-200/90">{project.tagline}</p>
-      <p className="mt-2 text-xs leading-relaxed text-slate-400">{project.description}</p>
+    <article className="rounded-lg border border-white/10 bg-zinc-900/40 p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[10px] tracking-[0.22em] text-zinc-400">
+            {`MISSION ${String(index + 1).padStart(2, '0')}`}
+          </p>
+          <h3 className="mt-1 text-base font-semibold text-zinc-100">{project.title}</h3>
+        </div>
+        {project.logo && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={project.logo} alt="" className="h-11 w-11 shrink-0 object-contain" />
+        )}
+      </div>
+      <p className="mt-1 text-sm text-zinc-300">{project.tagline}</p>
+      <p className="mt-2 text-xs leading-relaxed text-zinc-400">{project.description}</p>
 
       <dl className="mt-3 grid grid-cols-3 gap-2">
         {project.metrics.map((metric) => (
           <div
             key={metric.label}
-            className="rounded border border-white/10 bg-slate-950/50 px-2 py-1.5"
+            className="rounded border border-white/10 bg-zinc-950/50 px-2 py-1.5"
           >
-            <dt className="text-[9px] uppercase tracking-wider text-slate-500">{metric.label}</dt>
-            <dd className="mt-0.5 text-sm font-semibold text-cyan-300">{metric.value}</dd>
+            <dt className="text-[9px] uppercase tracking-wider text-zinc-500">{metric.label}</dt>
+            <dd className="mt-0.5 text-sm font-semibold text-zinc-200">{metric.value}</dd>
           </div>
         ))}
       </dl>
@@ -119,7 +127,7 @@ function SkillsBody() {
     <div className="space-y-4">
       {techStack.map((category) => (
         <section key={category.name} aria-label={category.name}>
-          <h3 className="mb-2 text-[10px] tracking-[0.22em] text-cyan-400/80">{category.name}</h3>
+          <h3 className="mb-2 text-[10px] tracking-[0.22em] text-zinc-400">{category.name}</h3>
           <ul className="flex flex-wrap gap-1.5">
             {category.items.map((item) => (
               <li key={item}>
@@ -137,11 +145,11 @@ function AboutBody() {
   return (
     <div className="space-y-4">
       <div>
-        <p className="text-base font-semibold text-slate-100">{profile.name}</p>
-        <p className="text-sm text-cyan-200/90">{profile.role}</p>
+        <p className="text-base font-semibold text-zinc-100">{profile.name}</p>
+        <p className="text-sm text-zinc-300">{profile.role}</p>
       </div>
       {about.summary.map((paragraph) => (
-        <p key={paragraph} className="text-sm leading-relaxed text-slate-400">
+        <p key={paragraph} className="text-sm leading-relaxed text-zinc-400">
           {paragraph}
         </p>
       ))}
@@ -149,10 +157,10 @@ function AboutBody() {
         {about.facts.map((fact) => (
           <div
             key={fact.label}
-            className="rounded border border-white/10 bg-slate-900/40 px-3 py-2"
+            className="rounded border border-white/10 bg-zinc-900/40 px-3 py-2"
           >
-            <dt className="text-[9px] tracking-[0.2em] text-slate-500">{fact.label}</dt>
-            <dd className="mt-0.5 text-xs text-slate-200">{fact.value}</dd>
+            <dt className="text-[9px] tracking-[0.2em] text-zinc-500">{fact.label}</dt>
+            <dd className="mt-0.5 text-xs text-zinc-200">{fact.value}</dd>
           </div>
         ))}
       </dl>
@@ -167,7 +175,7 @@ function ContactBody() {
         <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
         {profile.status}
       </p>
-      <p className="text-sm leading-relaxed text-slate-400">
+      <p className="text-sm leading-relaxed text-zinc-400">
         Have a system to build, a product to ship or a hard performance problem? Open a channel -
         I reply within a day.
       </p>
@@ -179,10 +187,10 @@ function ContactBody() {
               {...(link.href.startsWith('http')
                 ? { target: '_blank', rel: 'noopener noreferrer' }
                 : {})}
-              className={`flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-slate-900/40 px-4 py-3 transition-colors hover:border-[#0891B2]/60 ${FOCUS_RING}`}
+              className={`flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-zinc-900/40 px-4 py-3 transition-colors hover:border-zinc-500/80 ${FOCUS_RING}`}
             >
-              <span className="text-[10px] tracking-[0.22em] text-slate-500">{link.label}</span>
-              <span className="truncate text-sm text-cyan-200">{link.value}</span>
+              <span className="text-[10px] tracking-[0.22em] text-zinc-500">{link.label}</span>
+              <span className="truncate text-sm text-zinc-200">{link.value}</span>
             </a>
           </li>
         ))}
@@ -228,16 +236,16 @@ export default function ContentDrawer({ activeSection, onClose }: ContentDrawerP
           animate={{ opacity: 1, y: 0 }}
           exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 28 }}
           transition={{ duration: reduceMotion ? 0 : 0.35, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed inset-x-3 bottom-3 top-[50vh] z-40 flex flex-col overflow-hidden rounded-xl border border-white/10 bg-slate-950/70 shadow-[0_0_60px_-15px_rgba(8,145,178,0.45)] backdrop-blur-xl lg:inset-x-auto lg:bottom-4 lg:left-8 lg:top-[4.5rem] lg:w-[30rem]"
+          className="fixed inset-x-3 bottom-3 top-[50vh] z-40 flex flex-col overflow-hidden rounded-xl border border-white/10 bg-zinc-950/70 shadow-[0_0_60px_-20px_rgba(212,212,216,0.18)] backdrop-blur-xl lg:inset-x-auto lg:bottom-4 lg:right-4 lg:top-[4.5rem] lg:w-[30rem]"
         >
-          <div className="flex items-center justify-between border-b border-white/10 bg-indigo-900/20 px-4 py-3">
+          <div className="flex items-center justify-between border-b border-white/10 bg-zinc-900/40 px-4 py-3">
             <div className="flex items-center gap-2.5">
               <span
                 aria-hidden="true"
                 className="h-2 w-2 rounded-full"
                 style={{ backgroundColor: node.color, boxShadow: `0 0 10px ${node.color}` }}
               />
-              <h2 className="text-xs tracking-[0.22em] text-slate-200">
+              <h2 className="text-xs tracking-[0.22em] text-zinc-200">
                 {node.codename} // {node.label}
               </h2>
             </div>
@@ -245,7 +253,7 @@ export default function ContentDrawer({ activeSection, onClose }: ContentDrawerP
               type="button"
               onClick={onClose}
               aria-label="Close panel"
-              className={`rounded border border-white/10 px-2 py-1 text-[10px] tracking-[0.18em] text-slate-400 transition-colors hover:border-[#0891B2]/60 hover:text-cyan-200 ${FOCUS_RING}`}
+              className={`rounded border border-white/10 px-2 py-1 text-[10px] tracking-[0.18em] text-zinc-400 transition-colors hover:border-zinc-500/80 hover:text-zinc-200 ${FOCUS_RING}`}
             >
               ESC &#10005;
             </button>
