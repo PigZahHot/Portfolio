@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
@@ -16,7 +16,11 @@ import type { NodeSectionId, ProjectItem, SectionId } from '@/types/portfolio';
 
 interface ContentDrawerProps {
   activeSection: SectionId;
+  /** Id of the project moon the camera is focused on, if any. */
+  activeProject: string | null;
   onClose: () => void;
+  onSelectProject: (id: string) => void;
+  onClearProject: () => void;
 }
 
 const FOCUS_RING =
@@ -60,9 +64,30 @@ function ExternalLink({
 /*  Section bodies                                                            */
 /* -------------------------------------------------------------------------- */
 
-function ProjectCard({ project, index }: { project: ProjectItem; index: number }) {
+interface ProjectCardProps {
+  project: ProjectItem;
+  index: number;
+  selected: boolean;
+  onFocus: () => void;
+}
+
+function ProjectCard({ project, index, selected, onFocus }: ProjectCardProps) {
+  const ref = useRef<HTMLElement>(null);
+
+  // Picking a moon in the 3D scene should reveal its card.
+  useEffect(() => {
+    if (!selected) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    ref.current?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+  }, [selected]);
+
   return (
-    <article className="rounded-lg border border-white/10 bg-zinc-900/40 p-4">
+    <article
+      ref={ref}
+      aria-current={selected ? 'true' : undefined}
+      className={`rounded-lg border p-4 transition-colors ${selected ? 'border-zinc-400/60 bg-zinc-800/40' : 'border-white/10 bg-zinc-900/40'
+        }`}
+    >
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-[10px] tracking-[0.22em] text-zinc-400">
@@ -99,6 +124,17 @@ function ProjectCard({ project, index }: { project: ProjectItem; index: number }
       </ul>
 
       <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={onFocus}
+          aria-pressed={selected}
+          className={`rounded border px-3 py-1.5 text-[11px] tracking-[0.16em] transition-colors ${FOCUS_RING} ${selected
+              ? 'border-zinc-300/70 bg-zinc-200/90 text-zinc-900'
+              : 'border-zinc-600/70 text-zinc-200 hover:bg-zinc-700/70'
+            }`}
+        >
+          {selected ? 'IN ORBIT VIEW' : 'VIEW IN ORBIT'}
+        </button>
         <ExternalLink href={project.liveUrl} label={`${project.title} live demo`}>
           LIVE DEMO &#8599;
         </ExternalLink>
@@ -110,15 +146,37 @@ function ProjectCard({ project, index }: { project: ProjectItem; index: number }
   );
 }
 
-function ProjectsBody() {
+interface ProjectsBodyProps {
+  activeProject: string | null;
+  onSelectProject: (id: string) => void;
+  onClearProject: () => void;
+}
+
+function ProjectsBody({ activeProject, onSelectProject, onClearProject }: ProjectsBodyProps) {
   return (
-    <ul className="space-y-3">
-      {projects.map((project, index) => (
-        <li key={project.id}>
-          <ProjectCard project={project} index={index} />
-        </li>
-      ))}
-    </ul>
+    <div className="space-y-3">
+      {activeProject && (
+        <button
+          type="button"
+          onClick={onClearProject}
+          className={`rounded border border-white/10 px-3 py-1.5 text-[10px] tracking-[0.2em] text-zinc-300 transition-colors hover:border-zinc-500/80 hover:text-zinc-200 ${FOCUS_RING}`}
+        >
+          &#8592; ALL PROJECTS
+        </button>
+      )}
+      <ul className="space-y-3">
+        {projects.map((project, index) => (
+          <li key={project.id}>
+            <ProjectCard
+              project={project}
+              index={index}
+              selected={activeProject === project.id}
+              onFocus={() => onSelectProject(project.id)}
+            />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -199,8 +257,7 @@ function ContactBody() {
   );
 }
 
-const SECTION_BODIES: Record<NodeSectionId, () => ReactNode> = {
-  projects: () => <ProjectsBody />,
+const SECTION_BODIES: Record<Exclude<NodeSectionId, 'projects'>, () => ReactNode> = {
   skills: () => <SkillsBody />,
   about: () => <AboutBody />,
   contact: () => <ContactBody />,
@@ -210,19 +267,27 @@ const SECTION_BODIES: Record<NodeSectionId, () => ReactNode> = {
 /*  Drawer                                                                    */
 /* -------------------------------------------------------------------------- */
 
-export default function ContentDrawer({ activeSection, onClose }: ContentDrawerProps) {
+export default function ContentDrawer({
+  activeSection,
+  activeProject,
+  onClose,
+  onSelectProject,
+  onClearProject,
+}: ContentDrawerProps) {
   const reduceMotion = useReducedMotion();
   const isOpen = activeSection !== 'overview';
 
-  // Escape closes the (non-modal) panel.
+  // Escape steps back: from a focused moon to the whole Projects view, then closes the panel.
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key !== 'Escape') return;
+      if (activeProject) onClearProject();
+      else onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, activeProject, onClose, onClearProject]);
 
   const node = activeSection === 'overview' ? null : nodesById[activeSection];
 
@@ -268,7 +333,15 @@ export default function ContentDrawer({ activeSection, onClose }: ContentDrawerP
                 exit={{ opacity: 0 }}
                 transition={{ duration: reduceMotion ? 0 : 0.18 }}
               >
-                {SECTION_BODIES[node.id]()}
+                {node.id === 'projects' ? (
+                  <ProjectsBody
+                    activeProject={activeProject}
+                    onSelectProject={onSelectProject}
+                    onClearProject={onClearProject}
+                  />
+                ) : (
+                  SECTION_BODIES[node.id]()
+                )}
               </motion.div>
             </AnimatePresence>
           </div>

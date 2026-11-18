@@ -31,6 +31,8 @@ const MONO_STACK =
 
 export default function HomePage() {
   const [activeSection, setActiveSection] = useState<SectionId>('overview');
+  // Which project moon the camera is focused on (only meaningful while the Projects section is open).
+  const [activeProject, setActiveProject] = useState<string | null>(null);
   // `null` = follow the OS "reduce motion" setting until the visitor toggles PAUSE FX.
   const [userPaused, setUserPaused] = useState<boolean | null>(null);
   const prefersReducedMotion = useSyncExternalStore(
@@ -43,8 +45,19 @@ export default function HomePage() {
   // Simulation clock shared between the 3D scene (writer) and the telemetry panel (reader).
   const clockRef = useRef(0);
 
-  const handleSelect = useCallback((section: SectionId) => setActiveSection(section), []);
-  const handleReset = useCallback(() => setActiveSection('overview'), []);
+  const handleSelect = useCallback((section: SectionId) => {
+    setActiveSection(section);
+    setActiveProject(null);
+  }, []);
+  const handleReset = useCallback(() => {
+    setActiveSection('overview');
+    setActiveProject(null);
+  }, []);
+  const handleSelectProject = useCallback((id: string) => {
+    setActiveSection('projects');
+    setActiveProject(id);
+  }, []);
+  const handleClearProject = useCallback(() => setActiveProject(null), []);
   const handleTogglePaused = useCallback(() => setUserPaused(!paused), [paused]);
 
   return (
@@ -56,8 +69,15 @@ export default function HomePage() {
         {profile.name} - {profile.role}
       </h1>
 
-      {/* z-0: decorative WebGL scene */}
-      <SpaceCanvas activeSection={activeSection} paused={paused} clockRef={clockRef} />
+      {/* z-0: WebGL scene. Planets and moons are clickable shortcuts; the HUD below is the primary navigation. */}
+      <SpaceCanvas
+        activeSection={activeSection}
+        activeProject={activeProject}
+        paused={paused}
+        clockRef={clockRef}
+        onSelectSection={handleSelect}
+        onSelectProject={handleSelectProject}
+      />
 
       {/* z-50: static, always-clickable HUD */}
       <HeaderOverlay
@@ -70,7 +90,7 @@ export default function HomePage() {
       {activeSection === 'overview' && (
         <section
           aria-label="Introduction"
-          className="fixed inset-x-4 bottom-6 z-50 lg:inset-x-auto lg:bottom-auto lg:left-10 lg:top-32 lg:max-w-md"
+          className="pointer-events-none fixed inset-x-4 bottom-6 z-50 lg:inset-x-auto lg:bottom-auto lg:left-10 lg:top-32 lg:max-w-md"
         >
           <p className="text-[10px] tracking-[0.3em] text-zinc-400">
             {profile.callsign} // {profile.status}
@@ -80,7 +100,7 @@ export default function HomePage() {
           </p>
           <p className="mt-1 text-sm tracking-[0.12em] text-zinc-300">{profile.role}</p>
           <p className="mt-3 text-sm leading-relaxed text-zinc-400">{profile.tagline}</p>
-          <div className="mt-5 flex flex-wrap gap-2">
+          <div className="pointer-events-auto mt-5 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => handleSelect('projects')}
@@ -100,10 +120,17 @@ export default function HomePage() {
       )}
 
       {/* z-40: glass inspection panel */}
-      <ContentDrawer activeSection={activeSection} onClose={handleReset} />
+      <ContentDrawer
+        activeSection={activeSection}
+        activeProject={activeProject}
+        onClose={handleReset}
+        onSelectProject={handleSelectProject}
+        onClearProject={handleClearProject}
+      />
 
       <TelemetryPanel
         activeSection={activeSection}
+        activeProject={activeProject}
         paused={paused}
         clockRef={clockRef}
         onReset={handleReset}

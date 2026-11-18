@@ -107,7 +107,7 @@ const rawNodes: RawNode[] = [
     inclination: 0.12,
     phase: 0.6,
     color: '#e4e4e7',
-    size: 0.46,
+    size: 0.78,   // was 0.46 — bigger planet
   },
   {
     id: 'skills',
@@ -119,7 +119,7 @@ const rawNodes: RawNode[] = [
     inclination: -0.16,
     phase: 2.4,
     color: '#d4d4d8',
-    size: 0.52,
+    size: 0.88,   // was 0.52
   },
   {
     id: 'about',
@@ -131,7 +131,7 @@ const rawNodes: RawNode[] = [
     inclination: 0.2,
     phase: 4.1,
     color: '#b4b4bb',
-    size: 0.36,
+    size: 0.72,   // was 0.36
   },
   {
     id: 'contact',
@@ -143,7 +143,7 @@ const rawNodes: RawNode[] = [
     inclination: -0.12,
     phase: 5.4,
     color: '#a1a1aa',
-    size: 0.32,
+    size: 0.65,   // was 0.32
   },
 ];
 

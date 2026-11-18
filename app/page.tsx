@@ -7,7 +7,7 @@ import ContentDrawer from '@/components/ContentDrawer';
 import HeaderOverlay from '@/components/HeaderOverlay';
 import TelemetryPanel from '@/components/TelemetryPanel';
 import { profile } from '@/data/portfolioData';
-import type { SectionId } from '@/types/portfolio';
+import type { NodeSectionId, SectionId } from '@/types/portfolio';
 
 // The WebGL scene is client-only: the static UI renders immediately and the canvas streams in after.
 const SpaceCanvas = dynamic(() => import('@/components/SpaceCanvas'), {
@@ -31,6 +31,7 @@ const MONO_STACK =
 
 export default function HomePage() {
   const [activeSection, setActiveSection] = useState<SectionId>('overview');
+  const [activeProject, setActiveProject] = useState<string | null>(null);
   // `null` = follow the OS "reduce motion" setting until the visitor toggles PAUSE FX.
   const [userPaused, setUserPaused] = useState<boolean | null>(null);
   const prefersReducedMotion = useSyncExternalStore(
@@ -43,8 +44,28 @@ export default function HomePage() {
   // Simulation clock shared between the 3D scene (writer) and the telemetry panel (reader).
   const clockRef = useRef(0);
 
-  const handleSelect = useCallback((section: SectionId) => setActiveSection(section), []);
-  const handleReset = useCallback(() => setActiveSection('overview'), []);
+  const handleSelect = useCallback((section: SectionId) => {
+    setActiveSection(section);
+    // Clear any focused moon when navigating to a new section
+    setActiveProject(null);
+  }, []);
+
+  const handleSelectSection = useCallback((section: NodeSectionId) => {
+    setActiveSection(section);
+    setActiveProject(null);
+  }, []);
+
+  const handleSelectProject = useCallback((id: string) => {
+    // If the projects section isn't active yet, activate it first
+    setActiveSection('projects');
+    setActiveProject(id);
+  }, []);
+
+  const handleReset = useCallback(() => {
+    setActiveSection('overview');
+    setActiveProject(null);
+  }, []);
+
   const handleTogglePaused = useCallback(() => setUserPaused(!paused), [paused]);
 
   return (
@@ -57,7 +78,14 @@ export default function HomePage() {
       </h1>
 
       {/* z-0: decorative WebGL scene */}
-      <SpaceCanvas activeSection={activeSection} paused={paused} clockRef={clockRef} />
+      <SpaceCanvas
+        activeSection={activeSection}
+        paused={paused}
+        clockRef={clockRef}
+        activeProject={activeProject}
+        onSelectSection={handleSelectSection}
+        onSelectProject={handleSelectProject}
+      />
 
       {/* z-50: static, always-clickable HUD */}
       <HeaderOverlay
@@ -100,10 +128,17 @@ export default function HomePage() {
       )}
 
       {/* z-40: glass inspection panel */}
-      <ContentDrawer activeSection={activeSection} onClose={handleReset} />
+      <ContentDrawer
+        activeSection={activeSection}
+        activeProject={activeProject}
+        onClose={handleReset}
+        onSelectProject={handleSelectProject}
+        onClearProject={() => setActiveProject(null)}
+      />
 
       <TelemetryPanel
         activeSection={activeSection}
+        activeProject={activeProject}
         paused={paused}
         clockRef={clockRef}
         onReset={handleReset}

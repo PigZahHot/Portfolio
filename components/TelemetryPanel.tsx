@@ -3,11 +3,13 @@
 import { useEffect, useState } from 'react';
 import type { RefObject } from 'react';
 
-import { nodesById, orbitPosition, orbitVelocity } from '@/data/portfolioData';
+import { nodesById, orbitPosition, orbitVelocity, projects } from '@/data/portfolioData';
 import type { SectionId } from '@/types/portfolio';
 
 interface TelemetryPanelProps {
   activeSection: SectionId;
+  /** Id of the project moon in focus, if any. */
+  activeProject: string | null;
   paused: boolean;
   /** Shared simulation clock written by the 3D scene. */
   clockRef: RefObject<number>;
@@ -31,6 +33,7 @@ function Row({ label, value }: { label: string; value: string }) {
 
 export default function TelemetryPanel({
   activeSection,
+  activeProject,
   paused,
   clockRef,
   onReset,
@@ -46,6 +49,8 @@ export default function TelemetryPanel({
   }, [open, clockRef]);
 
   const node = activeSection === 'overview' ? null : nodesById[activeSection];
+  const moonIndex = activeProject ? projects.findIndex((project) => project.id === activeProject) : -1;
+  const moon = moonIndex >= 0 ? projects[moonIndex] : null;
   const [x, y, z] = node ? orbitPosition(node, time) : OVERVIEW_COORDS;
   const velocity = node ? orbitVelocity(node, time) : 0;
   const period = node ? (Math.PI * 2) / Math.abs(node.speed) : 0;
@@ -77,7 +82,10 @@ export default function TelemetryPanel({
 
       <div id="telemetry-body" hidden={!open} className="space-y-2.5 border-t border-white/10 px-3 py-3">
         <dl className="space-y-1.5">
-          <Row label={node ? `TARGET ${node.codename}` : 'TARGET'} value={node ? node.label : 'WIDE FIELD'} />
+          <Row
+            label={moon ? `MOON ${String(moonIndex + 1).padStart(2, '0')}` : node ? `TARGET ${node.codename}` : 'TARGET'}
+            value={moon ? moon.title.toUpperCase() : node ? node.label : 'WIDE FIELD'}
+          />
           <Row label={node ? 'POS X' : 'VANTAGE X'} value={formatCoord(x)} />
           <Row label={node ? 'POS Y' : 'VANTAGE Y'} value={formatCoord(y)} />
           <Row label={node ? 'POS Z' : 'VANTAGE Z'} value={formatCoord(z)} />

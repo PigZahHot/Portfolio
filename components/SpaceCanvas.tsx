@@ -1,9 +1,17 @@
 'use client';
 
-import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  Component,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { ErrorInfo, ReactNode, RefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { PerformanceMonitor, useTexture } from '@react-three/drei';
+import { Html, PerformanceMonitor, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 
 import {
@@ -35,6 +43,12 @@ export interface SpaceCanvasProps {
   clockRef: RefObject<number>;
   /** Optional external pointer state; an internal one is used when omitted. */
   pointerRef?: RefObject<PointerState>;
+  /** Id of the project moon the camera should follow, if any. */
+  activeProject: string | null;
+  /** Called when a planet is clicked. */
+  onSelectSection: (section: NodeSectionId) => void;
+  /** Called when a project moon is clicked. */
+  onSelectProject: (id: string) => void;
 }
 
 interface PointerProps {
@@ -128,12 +142,20 @@ function useSceneTextures(): SceneTextures {
 function SimClock({
   paused,
   clockRef,
+  hoverRef,
 }: {
   paused: boolean;
   clockRef: RefObject<number>;
+  /** Number of planets/moons currently under the pointer. */
+  hoverRef: RefObject<number>;
 }) {
+  const timeScale = useRef(1);
   useFrame((_, delta) => {
-    if (!paused) clockRef.current += Math.min(delta, MAX_DT);
+    const dt = Math.min(delta, MAX_DT);
+    // Orbits ease almost to a stop while the pointer is over a moon, so it is easy to click.
+    // Planet hover no longer slows the clock — it only triggers the scale-up cue.
+    timeScale.current = THREE.MathUtils.damp(timeScale.current, hoverRef.current > 0 ? 0.12 : 1, 6, dt);
+    if (!paused) clockRef.current += dt * timeScale.current;
   });
   return null;
 }
@@ -645,31 +667,157 @@ function PlanetRing({ radius, texture }: { radius: number; texture: THREE.Textur
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Project moons - logo medallions orbiting the Projects planet              */
+/*  Pointer interaction                                                       */
 /* -------------------------------------------------------------------------- */
 
-const MOON_BASE_RADIUS = 1.15;
-const MOON_RADIUS_STEP = 0.4;
-/** Length of a medallion's longest side. */
-const MOON_SIZE = 0.44;
+interface HoverHandle {
+  hovered: boolean;
+  ref: RefObject<boolean>;
+  set: (value: boolean) => void;
+}
+
+/** Tracks hover for one target, sets the pointer cursor, and tells the sim clock to slow down. */
+function useHover(hoverRef: RefObject<number>): HoverHandle {
+  const [hovered, setHovered] = useState(false);
+  const ref = useRef(false);
+
+  const set = (value: boolean) => {
+    if (ref.current === value) return;
+    ref.current = value;
+    hoverRef.current += value ? 1 : -1;
+    document.body.style.cursor = value ? 'pointer' : '';
+    setHovered(value);
+  };
+
+  useEffect(
+    () => () => {
+      if (ref.current) {
+        ref.current = false;
+        hoverRef.current -= 1;
+        document.body.style.cursor = '';
+      }
+    },
+    [hoverRef],
+  );
+
+  return { hovered, ref, set };
+}
+
+/** Invisible, generously sized click target with a small name label while hovered. */
+function HitTarget({
+  radius,
+  label,
+  hover,
+  onSelect,
+}: {
+  radius: number;
+  label: string;
+  hover: HoverHandle;
+  onSelect: () => void;
+}) {
+  return (
+    <mesh
+      onClick={(event) => {
+        event.stopPropagation();
+        hover.set(false);
+        onSelect();
+      }}
+      onPointerOver={(event) => {
+        event.stopPropagation();
+        hover.set(true);
+      }}
+      onPointerOut={() => hover.set(false)}
+    >
+      <sphereGeometry args={[radius, 16, 12]} />
+      <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      {hover.hovered && (
+        <Html center position={[0, radius * 1.3, 0]} zIndexRange={[10, 0]} style={{ pointerEvents: 'none' }}>
+          <div className="whitespace-nowrap rounded border border-white/10 bg-zinc-950/80 px-2 py-0.5 text-[10px] tracking-[0.18em] text-zinc-200 backdrop-blur-sm">
+            {label}
+          </div>
+        </Html>
+      )}
+    </mesh>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Project moons - round bodies with the project logo on one face            */
+/* -------------------------------------------------------------------------- */
+
+const MOON_RADIUS = 0.18;         // was 0.35 — smaller moons
+const MOON_BASE_RADIUS = 2.0;     // was 1.4 — further from planet so it doesn't crowd
+const MOON_RADIUS_STEP = 0.55;    // was 0.75 — tighter spacing so they still cluster near planet
 const MOON_TILTS = [0.25, -0.35, 0.15, -0.1];
+/** Half-width of the logo as a fraction of the ball radius: 0.72 keeps the whole square inside the disc. */
+const DECAL_HALF_WIDTH = 0.72;
 /** Farthest distance from the planet's centre that any moon reaches. */
 const MOON_EXTENT =
-  MOON_BASE_RADIUS + Math.max(0, projects.length - 1) * MOON_RADIUS_STEP + MOON_SIZE / 2;
+  MOON_BASE_RADIUS + Math.max(0, projects.length - 1) * MOON_RADIUS_STEP + MOON_RADIUS;
+/** Camera distance when zoomed onto a single moon: comfortable framing with full view of surroundings. */
+const MOON_FOCUS_DISTANCE = 2.8;
 
-/** Lit by the Sun, but with enough self-illumination that a logo never goes black on its dark side. */
-function MoonMaterial({ map }: { map: THREE.Texture }) {
+/** Skip the decal anywhere its planar UVs fall outside the image, so nothing smears across the ball. */
+function maskOutsideDecal(shader: { fragmentShader: string }) {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <map_fragment>',
+    /* glsl */ `
+    #ifdef USE_MAP
+      if (vMapUv.x < 0.0 || vMapUv.x > 1.0 || vMapUv.y < 0.0 || vMapUv.y > 1.0) discard;
+    #endif
+    #include <map_fragment>
+    `,
+  );
+}
+const decalCacheKey = () => 'moon-decal';
+
+/**
+ * A sphere shell whose UVs are a flat projection from the viewer: the logo lies on the ball like a
+ * decal. The ball always turns to face the camera, so the decal is always the side you see.
+ */
+function useDecalGeometry() {
+  const geometry = useMemo(() => {
+    const geom = new THREE.SphereGeometry(MOON_RADIUS * 1.006, 48, 32);
+    const position = geom.getAttribute('position');
+    const uv = geom.getAttribute('uv');
+    const half = MOON_RADIUS * DECAL_HALF_WIDTH;
+    for (let i = 0; i < position.count; i++) {
+      uv.setXY(i, 0.5 + position.getX(i) / (2 * half), 0.5 + position.getY(i) / (2 * half));
+    }
+    uv.needsUpdate = true;
+    return geom;
+  }, []);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return geometry;
+}
+
+function MoonBall({ decal }: { decal: THREE.Texture }) {
+  const decalGeometry = useDecalGeometry();
   return (
-    <meshStandardMaterial
-      map={map}
-      emissiveMap={map}
-      emissive="#ffffff"
-      emissiveIntensity={0.55}
-      alphaTest={0.5}
-      side={THREE.DoubleSide}
-      roughness={1}
-      metalness={0}
-    />
+    <>
+      <mesh>
+        <sphereGeometry args={[MOON_RADIUS, 48, 32]} />
+        <meshStandardMaterial color="#2b2b30" roughness={0.55} metalness={0.2} />
+      </mesh>
+      <mesh geometry={decalGeometry}>
+        {/* Lit by the Sun, plus a little self-glow so the logo never goes black on the night side. */}
+        <meshStandardMaterial
+          map={decal}
+          emissiveMap={decal}
+          emissive="#ffffff"
+          emissiveIntensity={0.45}
+          alphaTest={0.5}
+          roughness={0.8}
+          metalness={0}
+          polygonOffset
+          polygonOffsetFactor={-2}
+          polygonOffsetUnits={-2}
+          onBeforeCompile={maskOutsideDecal}
+          customProgramCacheKey={decalCacheKey}
+        />
+      </mesh>
+      <Atmosphere radius={MOON_RADIUS} scale={1.08} color="#e4e4e7" opacity={0.22} power={4} />
+    </>
   );
 }
 
@@ -683,36 +831,24 @@ function LogoFace({ url }: { url: string }) {
     texture.needsUpdate = true;
   }, [texture, maxAnisotropy]);
 
-  const image = texture.image as { width: number; height: number };
-  const aspect = image.width / image.height;
-  const width = aspect >= 1 ? MOON_SIZE : MOON_SIZE * aspect;
-  const height = aspect >= 1 ? MOON_SIZE / aspect : MOON_SIZE;
-
-  return (
-    <mesh>
-      <planeGeometry args={[width, height]} />
-      <MoonMaterial map={texture} />
-    </mesh>
-  );
+  return <MoonBall decal={texture} />;
 }
 
-/** Placeholder medallion for a project with no logo (or whose logo failed to load). */
+/** Same ball with the project's initials, for a project that has no logo (or whose logo failed to load). */
 function InitialsFace({ title }: { title: string }) {
   const texture = useMemo(() => {
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 256;
+    canvas.width = 512;
+    canvas.height = 512;
     const g = canvas.getContext('2d');
     if (g) {
+      g.strokeStyle = '#a1a1aa';
+      g.lineWidth = 12;
       g.beginPath();
-      g.arc(128, 128, 120, 0, Math.PI * 2);
-      g.fillStyle = '#18181b';
-      g.fill();
-      g.lineWidth = 10;
-      g.strokeStyle = '#d4d4d8';
+      g.arc(256, 256, 224, 0, Math.PI * 2);
       g.stroke();
       g.fillStyle = '#e4e4e7';
-      g.font = "bold 92px ui-monospace, Menlo, Consolas, monospace";
+      g.font = 'bold 184px ui-monospace, Menlo, Consolas, monospace';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       const initials = title
@@ -721,7 +857,7 @@ function InitialsFace({ title }: { title: string }) {
         .join('')
         .slice(0, 2)
         .toUpperCase();
-      g.fillText(initials, 128, 136);
+      g.fillText(initials, 256, 272);
     }
     const t = new THREE.CanvasTexture(canvas);
     t.colorSpace = THREE.SRGBColorSpace;
@@ -730,13 +866,7 @@ function InitialsFace({ title }: { title: string }) {
   }, [title]);
 
   useEffect(() => () => texture.dispose(), [texture]);
-
-  return (
-    <mesh>
-      <planeGeometry args={[MOON_SIZE, MOON_SIZE]} />
-      <MoonMaterial map={texture} />
-    </mesh>
-  );
+  return <MoonBall decal={texture} />;
 }
 
 function MoonFace({ project }: { project: ProjectItem }) {
@@ -753,19 +883,39 @@ function MoonFace({ project }: { project: ProjectItem }) {
 interface ProjectMoonProps {
   project: ProjectItem;
   index: number;
-  focused: boolean;
+  total: number;
+  /** The Projects section is open. */
+  active: boolean;
+  /** This moon is the one the camera is following. */
+  selected: boolean;
   clockRef: RefObject<number>;
+  /** Shared registry of moon world positions, read by the camera rig. */
+  moonPositions: RefObject<Record<string, THREE.Vector3>>;
+  hoverRef: RefObject<number>;
+  onSelect: (id: string) => void;
 }
 
-function ProjectMoon({ project, index, focused, clockRef }: ProjectMoonProps) {
+function ProjectMoon({
+  project,
+  index,
+  total,
+  active,
+  selected,
+  clockRef,
+  moonPositions,
+  hoverRef,
+  onSelect,
+}: ProjectMoonProps) {
   const orbitRef = useRef<THREE.Group>(null);
   const bodyRef = useRef<THREE.Group>(null);
   const lineMaterialRef = useRef<THREE.LineBasicMaterial>(null);
   const parentQuat = useMemo(() => new THREE.Quaternion(), []);
+  const worldPos = useMemo(() => new THREE.Vector3(), []);
+  const hover = useHover(hoverRef);
 
   const radius = MOON_BASE_RADIUS + index * MOON_RADIUS_STEP;
   const speed = (0.9 / (1 + index * 0.35)) * (index % 2 === 0 ? 1 : -1);
-  const phase = index * 2.1;
+  const phase = (index / Math.max(total, 1)) * Math.PI * 2;
   const tilt = MOON_TILTS[index % MOON_TILTS.length];
 
   const orbitGeometry = useMemo(() => {
@@ -778,6 +928,14 @@ function ProjectMoon({ project, index, focused, clockRef }: ProjectMoonProps) {
   }, [radius]);
   useEffect(() => () => orbitGeometry.dispose(), [orbitGeometry]);
 
+  useLayoutEffect(() => {
+    const positions = moonPositions.current;
+    positions[project.id] = worldPos;
+    return () => {
+      delete positions[project.id];
+    };
+  }, [moonPositions, project.id, worldPos]);
+
   useFrame((state, delta) => {
     const dt = Math.min(delta, MAX_DT);
     const orbit = orbitRef.current;
@@ -787,13 +945,19 @@ function ProjectMoon({ project, index, focused, clockRef }: ProjectMoonProps) {
     const theta = phase + speed * clockRef.current;
     body.position.set(radius * Math.cos(theta), 0, radius * Math.sin(theta));
 
-    // Billboard: always face the camera so the logo stays readable from any angle.
+    // Face the camera, so the logo side is always the side you see.
     orbit.getWorldQuaternion(parentQuat).invert();
     body.quaternion.copy(parentQuat).multiply(state.camera.quaternion);
 
-    body.scale.setScalar(THREE.MathUtils.damp(body.scale.x, focused ? 1.2 : 1, 5, dt));
+    const target = selected ? 1.25 : hover.ref.current ? 1.12 : 1;
+    body.scale.setScalar(THREE.MathUtils.damp(body.scale.x, target, 6, dt));
+
+    // Force the world matrix to be current before the camera rig reads it this frame.
+    body.updateWorldMatrix(true, false);
+    body.getWorldPosition(worldPos);
+
     const line = lineMaterialRef.current;
-    if (line) line.opacity = THREE.MathUtils.damp(line.opacity, focused ? 0.3 : 0.14, 4, dt);
+    if (line) line.opacity = THREE.MathUtils.damp(line.opacity, active ? 0.3 : 0.14, 4, dt);
   });
 
   return (
@@ -803,6 +967,12 @@ function ProjectMoon({ project, index, focused, clockRef }: ProjectMoonProps) {
       </lineLoop>
       <group ref={bodyRef}>
         <MoonFace project={project} />
+        <HitTarget
+          radius={MOON_RADIUS * 2.8}
+          label={project.title.toUpperCase()}
+          hover={hover}
+          onSelect={() => onSelect(project.id)}
+        />
       </group>
     </group>
   );
@@ -812,15 +982,36 @@ interface OrbitNodeProps {
   node: CelestialNode;
   textures: SceneTextures;
   active: boolean;
+  activeProject: string | null;
   paused: boolean;
   clockRef: RefObject<number>;
   seed: number;
+  hoverRef: RefObject<number>;
+  moonPositions: RefObject<Record<string, THREE.Vector3>>;
+  onSelectSection: (section: NodeSectionId) => void;
+  onSelectProject: (id: string) => void;
 }
 
 const RING_SEGMENTS = 160;
 
-function OrbitNode({ node, textures, active, paused, clockRef, seed }: OrbitNodeProps) {
+function OrbitNode({
+  node,
+  textures,
+  active,
+  activeProject,
+  paused,
+  clockRef,
+  seed,
+  hoverRef,
+  moonPositions,
+  onSelectSection,
+  onSelectProject,
+}: OrbitNodeProps) {
   const style = PLANET_STYLES[node.id];
+  // Planets use a local dummy ref so hovering them does NOT slow the global clock —
+  // only moon-hover (which needs a steady aim) slows things down.
+  const planetHoverRef = useRef(0);
+  const hover = useHover(planetHoverRef);
   const bodyRef = useRef<THREE.Group>(null);
   const planetRef = useRef<THREE.Mesh>(null);
   const cloudRef = useRef<THREE.Mesh>(null);
@@ -856,7 +1047,9 @@ function OrbitNode({ node, textures, active, paused, clockRef, seed }: OrbitNode
     const body = bodyRef.current;
     if (body) {
       body.position.set(x, y, z);
-      body.scale.setScalar(THREE.MathUtils.damp(body.scale.x, active ? 1.45 : 1, 5, dt));
+      body.scale.setScalar(
+        THREE.MathUtils.damp(body.scale.x, active ? 1.45 : hover.ref.current ? 1.15 : 1, 5, dt),
+      );
     }
     // Moons ride along with the planet but keep their own size when it swells.
     moonsRef.current?.position.set(x, y, z);
@@ -924,6 +1117,13 @@ function OrbitNode({ node, textures, active, paused, clockRef, seed }: OrbitNode
             {style.ring && <PlanetRing radius={node.size} texture={textures.ring} />}
           </group>
 
+          <HitTarget
+            radius={node.size * (style.ring ? 2.4 : 1.8)}
+            label={node.label}
+            hover={hover}
+            onSelect={() => onSelectSection(node.id)}
+          />
+
           {/* Fresnel limb scattering - pale silver-ice */}
           <Atmosphere
             radius={node.size}
@@ -955,8 +1155,13 @@ function OrbitNode({ node, textures, active, paused, clockRef, seed }: OrbitNode
               key={project.id}
               project={project}
               index={i}
-              focused={active}
+              total={projects.length}
+              active={active}
+              selected={activeProject === project.id}
               clockRef={clockRef}
+              moonPositions={moonPositions}
+              hoverRef={hoverRef}
+              onSelect={onSelectProject}
             />
           ))}
         </group>
@@ -968,12 +1173,22 @@ function OrbitNode({ node, textures, active, paused, clockRef, seed }: OrbitNode
 /** Everything that needs textures; mounted inside <Suspense> so the HUD never waits for it. */
 function Planets({
   activeSection,
+  activeProject,
   paused,
   clockRef,
+  hoverRef,
+  moonPositions,
+  onSelectSection,
+  onSelectProject,
 }: {
   activeSection: SectionId;
+  activeProject: string | null;
   paused: boolean;
   clockRef: RefObject<number>;
+  hoverRef: RefObject<number>;
+  moonPositions: RefObject<Record<string, THREE.Vector3>>;
+  onSelectSection: (section: NodeSectionId) => void;
+  onSelectProject: (id: string) => void;
 }) {
   const textures = useSceneTextures();
 
@@ -986,9 +1201,14 @@ function Planets({
           node={node}
           textures={textures}
           active={activeSection === node.id}
+          activeProject={activeProject}
           paused={paused}
           clockRef={clockRef}
           seed={3000 + i * 77}
+          hoverRef={hoverRef}
+          moonPositions={moonPositions}
+          onSelectSection={onSelectSection}
+          onSelectProject={onSelectProject}
         />
       ))}
     </group>
@@ -1139,8 +1359,8 @@ const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const FOV = 45;
 /** Width of the ContentDrawer on wide screens (30rem) plus its right margin, in px. */
 const DRAWER_WIDTH_PX = 496;
-/** Inspection distance for the (now much smaller) planets, and the distance the camera height offset was tuned at. */
-const INSPECT_DISTANCE = 4.2;
+/** Inspection distance for planets, tuned to show the full disc with breathing room. */
+const INSPECT_DISTANCE = 5.5;
 const FRAMING_REFERENCE_DISTANCE = 7.5;
 /** Angle between the camera and the Sun, seen from the planet: ~55 degrees shows a lit gibbous phase with its terminator. */
 const INSPECT_PHASE_ANGLE = (55 * Math.PI) / 180;
@@ -1158,13 +1378,17 @@ const FOCUS_DISTANCE: Record<NodeSectionId, number> = {
 
 function CameraRig({
   activeSection,
+  activeProject,
   paused,
   clockRef,
   pointerRef,
+  moonPositions,
 }: PointerProps & {
   activeSection: SectionId;
+  activeProject: string | null;
   paused: boolean;
   clockRef: RefObject<number>;
+  moonPositions: RefObject<Record<string, THREE.Vector3>>;
 }) {
   const camera = useThree((state) => state.camera);
   const size = useThree((state) => state.size);
@@ -1188,6 +1412,8 @@ function CameraRig({
     [],
   );
 
+  // Priority 1 (> default 0) guarantees this runs AFTER all planet/moon useFrames,
+  // so moonPositions always holds the current-frame world position when we read it.
   useFrame((_, delta) => {
     const dt = Math.min(delta, MAX_DT);
     const aspect = size.width / Math.max(size.height, 1);
@@ -1198,40 +1424,71 @@ function CameraRig({
     const node = activeSection === 'overview' ? null : nodesById[activeSection];
 
     if (node) {
-      // Local orbit position, then through the same tilt as the orbital system group.
-      const [nx, ny, nz] = orbitPosition(node, clockRef.current);
-      nodePos.set(nx, ny, nz).applyEuler(SYSTEM_ROTATION);
-      outward.set(nodePos.x, 0, nodePos.z);
-      if (outward.lengthSq() < 0.0001) outward.set(0, 0, 1);
-      outward.normalize();
+      // -----------------------------------------------------------------------
+      // Moon focus: read the live world-space position directly from the shared
+      // Vector3 that ProjectMoon writes into each frame.  We approach from a
+      // direction that is *away* from the parent planet so the planet never
+      // occludes the moon, and we skip the drawer-framing offset so the moon
+      // lands exactly at screen centre.
+      // -----------------------------------------------------------------------
+      const moonPosVec = activeProject ? moonPositions.current[activeProject] : undefined;
 
-      const distance = FOCUS_DISTANCE[node.id] * (wide ? 1 : Math.min(fit, 1.5));
-      // Scales the camera's height offset with distance.
-      const framing = distance / FRAMING_REFERENCE_DISTANCE;
-      // The Sun is the only light, so shoot from the sun-lit side: stand off the Sun-planet line by
-      // the phase angle instead of directly behind the planet (which would show only its night side).
-      sunDir.copy(nodePos).negate().normalize();
-      tangent.crossVectors(WORLD_UP, outward).normalize();
-      camDir
-        .copy(sunDir)
-        .multiplyScalar(Math.cos(INSPECT_PHASE_ANGLE))
-        .addScaledVector(tangent, Math.sin(INSPECT_PHASE_ANGLE));
-      desiredPos.copy(nodePos).addScaledVector(camDir, distance);
-      desiredPos.y += 2.6 * framing;
-      desiredLook.copy(nodePos);
+      if (moonPosVec) {
+        // Target: the moon itself.
+        nodePos.copy(moonPosVec);
 
-      // Inspection framing: aim slightly left of the planet so it sits in the open area right of the drawer.
-      forward.copy(nodePos).sub(desiredPos).normalize();
-      right.crossVectors(forward, WORLD_UP).normalize();
-      // Centre the planet in the space the drawer leaves free: left of it on wide screens (drawer on
-      // the right), above it on narrow ones (drawer in the bottom half). Sized from the real view
-      // frustum, so it holds at any window size and zoom distance.
-      const halfHeight = Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * distance;
-      if (wide) {
-        const drawerShare = Math.min(DRAWER_WIDTH_PX / size.width, 0.5);
-        desiredLook.addScaledVector(right, halfHeight * aspect * drawerShare);
+        // Parent planet world position (apply the same system tilt).
+        const [px, py, pz] = orbitPosition(node, clockRef.current);
+        const planetPos = sunDir.set(px, py, pz).applyEuler(SYSTEM_ROTATION); // reuse sunDir temporarily
+
+        // Approach from the direction *away* from the planet so it stays behind
+        // the camera and can never clip into view.
+        const awayFromPlanet = tangent.copy(nodePos).sub(planetPos);
+        if (awayFromPlanet.lengthSq() < 0.0001) awayFromPlanet.set(0, 0, 1);
+        awayFromPlanet.normalize();
+
+        const distance = MOON_FOCUS_DISTANCE * (wide ? 1 : Math.min(fit, 1.5));
+        desiredPos.copy(nodePos).addScaledVector(awayFromPlanet, distance);
+        // Small upward tilt so the moon sits in the upper-centre of the frame.
+        desiredPos.y += distance * 0.18;
+
+        // Look straight at the moon — no drawer offset for moon focus.
+        desiredLook.copy(nodePos);
       } else {
-        desiredLook.y -= halfHeight * 0.5;
+        // -----------------------------------------------------------------------
+        // Planet focus: same phase-angle approach as before.
+        // -----------------------------------------------------------------------
+        const [nx, ny, nz] = orbitPosition(node, clockRef.current);
+        nodePos.set(nx, ny, nz).applyEuler(SYSTEM_ROTATION);
+
+        outward.set(nodePos.x, 0, nodePos.z);
+        if (outward.lengthSq() < 0.0001) outward.set(0, 0, 1);
+        outward.normalize();
+
+        const baseDistance = FOCUS_DISTANCE[node.id];
+        const distance = baseDistance * (wide ? 1 : Math.min(fit, 1.5));
+        const framing = distance / FRAMING_REFERENCE_DISTANCE;
+
+        sunDir.copy(nodePos).negate().normalize();
+        tangent.crossVectors(WORLD_UP, outward).normalize();
+        camDir
+          .copy(sunDir)
+          .multiplyScalar(Math.cos(INSPECT_PHASE_ANGLE))
+          .addScaledVector(tangent, Math.sin(INSPECT_PHASE_ANGLE));
+        desiredPos.copy(nodePos).addScaledVector(camDir, distance);
+        desiredPos.y += 2.6 * framing;
+        desiredLook.copy(nodePos);
+
+        // Shift the lookAt target so the planet frames in the open space left of the drawer.
+        forward.copy(nodePos).sub(desiredPos).normalize();
+        right.crossVectors(forward, WORLD_UP).normalize();
+        const halfHeight = Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * distance;
+        if (wide) {
+          const drawerShare = Math.min(DRAWER_WIDTH_PX / size.width, 0.5);
+          desiredLook.addScaledVector(right, halfHeight * aspect * drawerShare);
+        } else {
+          desiredLook.y -= halfHeight * 0.5;
+        }
       }
     } else {
       desiredPos.copy(OVERVIEW_POSITION).multiplyScalar(fit);
@@ -1239,7 +1496,7 @@ function CameraRig({
     }
 
     const pointer = pointerRef.current;
-    if (!paused && pointer.active) {
+    if (!paused && pointer.active && !activeProject) {
       scratch.camRight.setFromMatrixColumn(camera.matrix, 0);
       scratch.camUp.setFromMatrixColumn(camera.matrix, 1);
       desiredPos.addScaledVector(scratch.camRight, pointer.x * 0.9);
@@ -1251,8 +1508,11 @@ function CameraRig({
       scratch.look.copy(desiredLook);
       scratch.ready = true;
     } else {
-      camera.position.lerp(desiredPos, 1 - Math.exp(-dt * 2.4));
-      scratch.look.lerp(desiredLook, 1 - Math.exp(-dt * 3));
+      // Moon focus: snap position faster so the camera tracks the orbiting moon
+      // without drifting; look lerps at the same faster rate so it stays centred.
+      const posSpeed = moonPositions.current[activeProject ?? ''] ? 4.5 : 2.4;
+      camera.position.lerp(desiredPos, 1 - Math.exp(-dt * posSpeed));
+      scratch.look.lerp(desiredLook, 1 - Math.exp(-dt * (posSpeed * 1.25)));
     }
     camera.lookAt(scratch.look);
   });
@@ -1292,8 +1552,15 @@ export default function SpaceCanvas({
   paused,
   clockRef,
   pointerRef: externalPointerRef,
+  activeProject,
+  onSelectSection,
+  onSelectProject,
 }: SpaceCanvasProps) {
   const internalPointerRef = useRef<PointerState>({ x: 0, y: 0, active: false });
+  /** How many planets/moons are under the pointer (orbits slow down while it is > 0). */
+  const hoverRef = useRef(0);
+  /** World positions of the project moons, filled in by the moons and read by the camera. */
+  const moonPositions = useRef<Record<string, THREE.Vector3>>({});
   const pointerRef = externalPointerRef ?? internalPointerRef;
   const [lowPower, setLowPower] = useState(false);
 
@@ -1310,7 +1577,7 @@ export default function SpaceCanvas({
   }, [pointerRef]);
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-0" aria-hidden="true">
+    <div className="fixed inset-0 z-0" aria-hidden="true">
       <SceneBoundary label="3D scene">
         <Canvas
           dpr={lowPower ? 1 : [1, 2]}
@@ -1324,7 +1591,7 @@ export default function SpaceCanvas({
           <ambientLight intensity={0.08} color="#d4d4d8" />
 
           <PerformanceMonitor onDecline={() => setLowPower(true)} />
-          <SimClock paused={paused} clockRef={clockRef} />
+          <SimClock paused={paused} clockRef={clockRef} hoverRef={hoverRef} />
 
           {/* Procedural backdrop renders immediately... */}
           <DeepNebulae />
@@ -1333,7 +1600,16 @@ export default function SpaceCanvas({
           {/* ...the textured bodies stream in once their images arrive. */}
           <SceneBoundary label="planet textures">
             <Suspense fallback={null}>
-              <Planets activeSection={activeSection} paused={paused} clockRef={clockRef} />
+              <Planets
+                activeSection={activeSection}
+                activeProject={activeProject}
+                paused={paused}
+                clockRef={clockRef}
+                hoverRef={hoverRef}
+                moonPositions={moonPositions}
+                onSelectSection={onSelectSection}
+                onSelectProject={onSelectProject}
+              />
             </Suspense>
           </SceneBoundary>
 
@@ -1341,9 +1617,11 @@ export default function SpaceCanvas({
 
           <CameraRig
             activeSection={activeSection}
+            activeProject={activeProject}
             paused={paused}
             clockRef={clockRef}
             pointerRef={pointerRef}
+            moonPositions={moonPositions}
           />
         </Canvas>
       </SceneBoundary>
