@@ -41,6 +41,8 @@ export interface ProjectItem {
   metrics: ProjectMetric[];
   liveUrl: string;
   githubUrl: string;
+  /** Transparent PNG shown as this project's moon (falls back to an initials badge). */
+  logo?: string;
 }
 
 export interface TechCategory {
