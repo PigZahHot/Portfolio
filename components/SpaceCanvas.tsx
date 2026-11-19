@@ -22,6 +22,10 @@ import {
   projects,
 } from '@/data/portfolioData';
 import type { CelestialNode, NodeSectionId, ProjectItem, SectionId } from '@/types/portfolio';
+import { hud, useHud } from '@/lib/hudStore';
+import { SYSTEM_ROTATION, SYSTEM_TILT, toyField } from '@/lib/toyField';
+import type { StarData } from '@/lib/toyField';
+import SpaceToys from './SpaceToys';
 
 /* -------------------------------------------------------------------------- */
 /*  Types & helpers                                                           */
@@ -75,9 +79,7 @@ function hexToRgb(hex: string): [number, number, number] {
 
 const MAX_DT = 0.05;
 
-/** Diagonal tilt of the whole orbital system. */
-const SYSTEM_TILT: [number, number, number] = [0.22, -0.18, -0.32];
-const SYSTEM_ROTATION = new THREE.Euler(...SYSTEM_TILT);
+/** Diagonal tilt of the whole orbital system: SYSTEM_TILT / SYSTEM_ROTATION live in lib/toyField (shared with the toys). */
 
 /** Neutral carbon-black void: used for the canvas background, fog and page background. */
 const VOID_COLOR = '#040406';
@@ -255,11 +257,11 @@ const STAR_FRAGMENT = /* glsl */ `
   }
 `;
 
-function Starfield({ paused }: { paused: boolean }) {
+function Starfield({ paused, starsRef }: { paused: boolean; starsRef?: RefObject<StarData | null> }) {
   const groupRef = useRef<THREE.Group>(null);
   const timeRef = useRef(0);
 
-  const { geometry, material } = useMemo(() => {
+  const { geometry, material, positions, sizes } = useMemo(() => {
     const rand = mulberry32(20260101);
     const positions = new Float32Array(STAR_COUNT * 3);
     const colors = new Float32Array(STAR_COUNT * 3);
@@ -312,8 +314,16 @@ function Starfield({ paused }: { paused: boolean }) {
       blending: THREE.AdditiveBlending,
     });
 
-    return { geometry, material };
+    return { geometry, material, positions, sizes };
   }, []);
+
+  useEffect(() => {
+    if (!starsRef || !groupRef.current) return;
+    starsRef.current = { positions, sizes, group: groupRef.current };
+    return () => {
+      starsRef.current = null;
+    };
+  }, [starsRef, positions, sizes]);
 
   useEffect(
     () => () => {
@@ -524,7 +534,21 @@ function CentralCore({ paused, textures }: { paused: boolean; textures: SceneTex
 
   return (
     <group>
-      <mesh ref={sunRef}>
+      <mesh
+        ref={sunRef}
+        onClick={(event) => {
+          event.stopPropagation();
+          toyField.clickConsumed = true;
+          if (hud.get().settings.toys) toyField.api.flare(event.point);
+        }}
+        onPointerOver={(event) => {
+          event.stopPropagation();
+          if (hud.get().settings.toys) document.body.style.cursor = 'pointer';
+        }}
+        onPointerOut={() => {
+          document.body.style.cursor = '';
+        }}
+      >
         <sphereGeometry args={[CORE_RADIUS, 64, 64]} />
         {/* Purely emissive: evenly luminous, never shadowed by the light it emits. */}
         <meshStandardMaterial
@@ -719,6 +743,8 @@ function HitTarget({
     <mesh
       onClick={(event) => {
         event.stopPropagation();
+        // Tell the empty-space handler (probe launch) that a planet/moon already took this click.
+        toyField.clickConsumed = true;
         hover.set(false);
         onSelect();
       }}
@@ -912,6 +938,15 @@ function ProjectMoon({
   const parentQuat = useMemo(() => new THREE.Quaternion(), []);
   const worldPos = useMemo(() => new THREE.Vector3(), []);
   const hover = useHover(hoverRef);
+  const moonSpring = useMemo(
+    () => ({
+      pos: new THREE.Vector3(),
+      vel: new THREE.Vector3(),
+      acc: new THREE.Vector3(),
+      tmp: new THREE.Vector3(),
+    }),
+    [],
+  );
 
   const radius = MOON_BASE_RADIUS + index * MOON_RADIUS_STEP;
   const speed = (0.9 / (1 + index * 0.35)) * (index % 2 === 0 ? 1 : -1);
@@ -943,10 +978,43 @@ function ProjectMoon({
     if (!orbit || !body) return;
 
     const theta = phase + speed * clockRef.current;
+    orbit.getWorldQuaternion(parentQuat).invert();
+
+    // Orbit position first, so the world-space toys (black hole, shockwave) see where the moon really is.
     body.position.set(radius * Math.cos(theta), 0, radius * Math.sin(theta));
+    body.updateWorldMatrix(true, false);
+    body.getWorldPosition(worldPos);
+
+    // Damped spring around the orbit: the black hole pulls on it, a shockwave kicks it, and it settles back.
+    const spring = moonSpring;
+    spring.acc.set(0, 0, 0);
+    const hole = toyField.hole;
+    if (hole.strength > 0.05) {
+      spring.tmp.copy(hole.world).sub(worldPos);
+      const d2 = spring.tmp.lengthSq();
+      if (d2 < 64) {
+        spring.acc.addScaledVector(spring.tmp.normalize(), (9 * hole.strength) / (d2 + 1));
+        if (hole.strength > 0.5) toyField.influencedAt = performance.now();
+      }
+    }
+    const shock = toyField.shock;
+    if (shock.active) {
+      const dist = worldPos.length();
+      if (shock.prev < dist && dist <= shock.radius) {
+        spring.vel.addScaledVector(spring.tmp.copy(worldPos).normalize(), 1.7);
+      }
+    }
+    spring.vel.addScaledVector(spring.acc, dt);
+    spring.vel.multiplyScalar(Math.exp(-2.4 * dt));
+    spring.vel.addScaledVector(spring.pos, -6 * dt);
+    spring.pos.addScaledVector(spring.vel, dt);
+    if (spring.pos.lengthSq() > 0.64) spring.pos.setLength(0.8);
+    if (spring.pos.lengthSq() > 1e-8) {
+      // The orbit group is tilted, so the world-space offset is rotated into its local frame.
+      body.position.add(spring.tmp.copy(spring.pos).applyQuaternion(parentQuat));
+    }
 
     // Face the camera, so the logo side is always the side you see.
-    orbit.getWorldQuaternion(parentQuat).invert();
     body.quaternion.copy(parentQuat).multiply(state.camera.quaternion);
 
     const target = selected ? 1.25 : hover.ref.current ? 1.12 : 1;
@@ -1017,6 +1085,8 @@ function OrbitNode({
   const cloudRef = useRef<THREE.Mesh>(null);
   const pathMaterialRef = useRef<THREE.LineBasicMaterial>(null);
   const moonsRef = useRef<THREE.Group>(null);
+  const glowRef = useRef<THREE.Mesh>(null);
+  const glowPos = useMemo(() => new THREE.Vector3(), []);
 
   const pathGeometry = useMemo(() => {
     const a = node.orbitRadius;
@@ -1061,6 +1131,20 @@ function OrbitNode({
 
     const path = pathMaterialRef.current;
     if (path) path.opacity = THREE.MathUtils.damp(path.opacity, active ? 0.55 : 0.14, 4, dt);
+
+    // The Sun's shockwave briefly lights the planet as its front sweeps past.
+    const glow = glowRef.current;
+    if (glow) {
+      let level = 0;
+      const shock = toyField.shock;
+      if (shock.active && body) {
+        body.getWorldPosition(glowPos);
+        const off = (glowPos.length() - shock.radius) / 1.8;
+        level = Math.exp(-off * off) * shock.alpha;
+      }
+      glow.visible = level > 0.01;
+      if (glow.visible) (glow.material as THREE.MeshBasicMaterial).opacity = level * 0.6;
+    }
   });
 
   return (
@@ -1123,6 +1207,19 @@ function OrbitNode({
             hover={hover}
             onSelect={() => onSelectSection(node.id)}
           />
+
+          {/* Shockwave flash overlay (opacity driven in useFrame) */}
+          <mesh ref={glowRef} visible={false}>
+            <sphereGeometry args={[node.size * 1.012, 32, 24]} />
+            <meshBasicMaterial
+              color="#ffe9c9"
+              transparent
+              opacity={0}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+              fog={false}
+            />
+          </mesh>
 
           {/* Fresnel limb scattering - pale silver-ice */}
           <Atmosphere
@@ -1563,6 +1660,11 @@ export default function SpaceCanvas({
   const moonPositions = useRef<Record<string, THREE.Vector3>>({});
   const pointerRef = externalPointerRef ?? internalPointerRef;
   const [lowPower, setLowPower] = useState(false);
+  /** Background stars, shared with the constellation tool. */
+  const starsRef = useRef<StarData | null>(null);
+  const { settings } = useHud();
+  // "Orbital Motion: Paused" stops the sim clock (planets + moons); PAUSE FX still stops everything ambient.
+  const clockPaused = paused || settings.motion === 'paused';
 
   // Window-level listener so parallax & the comet trail keep tracking over the HTML overlay
   useEffect(() => {
@@ -1577,7 +1679,7 @@ export default function SpaceCanvas({
   }, [pointerRef]);
 
   return (
-    <div className="fixed inset-0 z-0" aria-hidden="true">
+    <div className="fixed inset-0 z-0" aria-hidden="true" onContextMenu={(event) => event.preventDefault()}>
       <SceneBoundary label="3D scene">
         <Canvas
           dpr={lowPower ? 1 : [1, 2]}
@@ -1591,11 +1693,11 @@ export default function SpaceCanvas({
           <ambientLight intensity={0.08} color="#d4d4d8" />
 
           <PerformanceMonitor onDecline={() => setLowPower(true)} />
-          <SimClock paused={paused} clockRef={clockRef} hoverRef={hoverRef} />
+          <SimClock paused={clockPaused} clockRef={clockRef} hoverRef={hoverRef} />
 
           {/* Procedural backdrop renders immediately... */}
           <DeepNebulae />
-          <Starfield paused={paused} />
+          <Starfield paused={paused} starsRef={starsRef} />
 
           {/* ...the textured bodies stream in once their images arrive. */}
           <SceneBoundary label="planet textures">
@@ -1612,6 +1714,8 @@ export default function SpaceCanvas({
               />
             </Suspense>
           </SceneBoundary>
+
+          <SpaceToys starsRef={starsRef} paused={paused} />
 
           {!lowPower && <CursorTrail pointerRef={pointerRef} paused={paused} />}
 
