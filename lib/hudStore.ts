@@ -18,7 +18,17 @@ export interface HudSettings {
   motion: 'live' | 'paused';
   fx: 'high' | 'low';
   toasts: boolean;
+  /** Brightness of the constellation lines. */
+  constellationGlow: Level3;
+  /** How hard the black hole pulls on dust, probes and moons. */
+  gravityPull: Level3;
 }
+
+export type Level3 = 'low' | 'normal' | 'high';
+
+/** Multipliers behind the two three-step settings. */
+export const GLOW_MULT: Record<Level3, number> = { low: 0.45, normal: 1, high: 1.9 };
+export const PULL_MULT: Record<Level3, number> = { low: 0.5, normal: 1, high: 2.2 };
 
 export const DEFAULT_SETTINGS: HudSettings = {
   drawing: true,
@@ -27,6 +37,8 @@ export const DEFAULT_SETTINGS: HudSettings = {
   motion: 'live',
   fx: 'high',
   toasts: true,
+  constellationGlow: 'normal',
+  gravityPull: 'normal',
 };
 
 export const MISSIONS = [
@@ -160,6 +172,10 @@ export const hud = {
       }
       if (savedSettings.motion === 'live' || savedSettings.motion === 'paused') next.motion = savedSettings.motion;
       if (savedSettings.fx === 'high' || savedSettings.fx === 'low') next.fx = savedSettings.fx;
+      for (const key of ['constellationGlow', 'gravityPull'] as const) {
+        const value = savedSettings[key];
+        if (value === 'low' || value === 'normal' || value === 'high') next[key] = value;
+      }
       overrides = next;
     }
 

@@ -5,7 +5,7 @@ import type { RefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 
-import { hud } from '@/lib/hudStore';
+import { GLOW_MULT, PULL_MULT, hud } from '@/lib/hudStore';
 import {
   SUN_BURN_RADIUS,
   SUN_RADIUS,
@@ -146,6 +146,7 @@ function Constellation({ starsRef }: { starsRef: RefObject<StarData | null> }) {
     const { segments, p, q } = gfx;
     const matrix = stars.group.matrixWorld;
     const settings = hud.get().settings;
+    const glow = GLOW_MULT[settings.constellationGlow];
 
     const worldStar = (index: number, out: THREE.Vector3) =>
       out
@@ -218,11 +219,11 @@ function Constellation({ starsRef }: { starsRef: RefObject<StarData | null> }) {
       linePos.setXYZ(i * 2 + 1, q.x, q.y, q.z);
       nodePos.setXYZ(i * 2, p.x, p.y, p.z);
       nodePos.setXYZ(i * 2 + 1, q.x, q.y, q.z);
-      const line = 0.75 * a;
+      const line = 0.75 * a * glow;
       lineCol.setXYZ(i * 2, line, line, line * 1.02);
       lineCol.setXYZ(i * 2 + 1, line, line, line * 1.02);
-      nodeCol.setXYZ(i * 2, a, a, a);
-      nodeCol.setXYZ(i * 2 + 1, a, a, a);
+      nodeCol.setXYZ(i * 2, a * glow, a * glow, a * glow);
+      nodeCol.setXYZ(i * 2 + 1, a * glow, a * glow, a * glow);
     }
 
     // Live guide from the last connected star to the cursor.
@@ -235,8 +236,8 @@ function Constellation({ starsRef }: { starsRef: RefObject<StarData | null> }) {
       q.copy(camera.position).addScaledVector(gfx.dir, distance);
       linePos.setXYZ(count * 2, p.x, p.y, p.z);
       linePos.setXYZ(count * 2 + 1, q.x, q.y, q.z);
-      lineCol.setXYZ(count * 2, 0.45, 0.45, 0.46);
-      lineCol.setXYZ(count * 2 + 1, 0.05, 0.05, 0.05);
+      lineCol.setXYZ(count * 2, 0.45 * glow, 0.45 * glow, 0.46 * glow);
+      lineCol.setXYZ(count * 2 + 1, 0.05 * glow, 0.05 * glow, 0.05 * glow);
       count += 1;
     }
 
@@ -279,14 +280,76 @@ function Constellation({ starsRef }: { starsRef: RefObject<StarData | null> }) {
 /*  Black hole (right-drag / GRAVITY mode)                                    */
 /* -------------------------------------------------------------------------- */
 
+const HOLE_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+/**
+ * The black hole is only a dark warp of space: an opaque shadow, a soft darkening that swallows the
+ * stars around it, and faint ripples drawn inward. It emits no light of its own.
+ */
+const HOLE_FRAGMENT = /* glsl */ `
+  uniform float uTime;
+  uniform float uStrength;
+  varying vec2 vUv;
+
+  void main() {
+    vec2 p = (vUv - 0.5) * 2.0;
+    float rad = length(p);
+    if (rad > 1.0) discard;
+
+    const float shadowR = 0.25;
+    float shadow = smoothstep(shadowR + 0.012, shadowR - 0.012, rad);
+
+    // Space around the hole is drawn down into the dark, fading out smoothly toward the edge.
+    float halo = exp(-(rad - shadowR) * 5.5) * 0.78 * smoothstep(1.0, 0.7, rad) * step(shadowR, rad);
+
+    // Faint ripples running inward: the grid of space being pulled in.
+    float wave = 0.5 + 0.5 * sin(rad * 46.0 + uTime * 3.2);
+    float ripple = wave * exp(-(rad - shadowR) * 7.0) * smoothstep(shadowR, shadowR + 0.05, rad);
+    vec3 tint = vec3(0.7, 0.72, 0.78) * ripple * 0.07;
+
+    float a = clamp(shadow + halo, 0.0, 1.0) * uStrength;
+    if (a < 0.003 && ripple < 0.01) discard;
+    gl_FragColor = vec4(tint * uStrength, a);
+  }
+`;
+
+const HOLE_SIZE = 4.4;
+
 function GravityWell() {
   const camera = useThree((state) => state.camera);
   const groupRef = useRef<THREE.Group>(null);
-  const diskRef = useRef<THREE.Group>(null);
+  const quadRef = useRef<THREE.Mesh>(null);
   const target = useMemo(() => new THREE.Vector3(), []);
   const wasActive = useRef(false);
 
-  useFrame((_, delta) => {
+  const material = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uStrength: { value: 0 },
+        },
+        vertexShader: HOLE_VERTEX,
+        fragmentShader: HOLE_FRAGMENT,
+        transparent: true,
+        depthWrite: false,
+        fog: false,
+        // Premultiplied: the shadow and halo occlude the sky; the ripples add only a trace of light.
+        blending: THREE.CustomBlending,
+        blendSrc: THREE.OneFactor,
+        blendDst: THREE.OneMinusSrcAlphaFactor,
+      }),
+    [],
+  );
+  useEffect(() => () => material.dispose(), [material]);
+
+  useFrame((state, delta) => {
     const dt = Math.min(delta, MAX_DT);
     const hole = toyField.hole;
     const input = toyField.holeInput;
@@ -319,47 +382,26 @@ function GravityWell() {
     }
 
     const group = groupRef.current;
-    if (!group) return;
+    const quad = quadRef.current;
+    if (!group || !quad) return;
     group.visible = hole.strength > 0;
     if (!group.visible) return;
     group.position.copy(hole.local);
-    group.scale.setScalar(Math.max(0.001, hole.strength));
-    if (diskRef.current) diskRef.current.rotation.z += dt * 2.4;
+    const grow = 0.35 + 0.65 * hole.strength;
+    group.scale.setScalar(grow);
+
+    // Billboard toward the camera (the parent group carries the system tilt, so undo it).
+    quad.quaternion.copy(SYSTEM_QUAT_INV).multiply(camera.quaternion);
+
+    material.uniforms.uTime.value = state.clock.elapsedTime;
+    material.uniforms.uStrength.value = hole.strength;
   });
 
   return (
     <group ref={groupRef} visible={false}>
-      <mesh renderOrder={2}>
-        <sphereGeometry args={[0.4, 24, 16]} />
-        <meshBasicMaterial color="#000000" fog={false} />
+      <mesh ref={quadRef} material={material} renderOrder={3} frustumCulled={false}>
+        <planeGeometry args={[HOLE_SIZE, HOLE_SIZE]} />
       </mesh>
-      {/* Accretion ring, flat in the orbital plane */}
-      <group ref={diskRef} rotation={[-Math.PI / 2, 0, 0]}>
-        <mesh>
-          <ringGeometry args={[0.55, 0.64, 64]} />
-          <meshBasicMaterial
-            color="#fcd9a8"
-            transparent
-            opacity={0.85}
-            side={THREE.DoubleSide}
-            blending={THREE.AdditiveBlending}
-            depthWrite={false}
-            fog={false}
-          />
-        </mesh>
-        <mesh>
-          <ringGeometry args={[0.7, 1.25, 64]} />
-          <meshBasicMaterial
-            color="#d4d4d8"
-            transparent
-            opacity={0.1}
-            side={THREE.DoubleSide}
-            blending={THREE.AdditiveBlending}
-            depthWrite={false}
-            fog={false}
-          />
-        </mesh>
-      </group>
     </group>
   );
 }
@@ -421,6 +463,7 @@ function SpaceDust({ paused }: { paused: boolean }) {
     const live = !paused && settings.motion === 'live';
     const hole = toyField.hole;
     const holeOn = hole.strength > 0.02;
+    const pull = PULL_MULT[settings.gravityPull];
     const { ang, rad, yy, bright, alpha, ox, oz, ovx, ovz } = dust.data;
     const position = dust.geometry.getAttribute('position') as THREE.BufferAttribute;
     const color = dust.geometry.getAttribute('color') as THREE.BufferAttribute;
@@ -440,7 +483,7 @@ function SpaceDust({ paused }: { paused: boolean }) {
           const dy = -yy[i];
           const d2 = dx * dx + dz * dz + dy * dy;
           if (d2 < 100) {
-            const a = (20 * hole.strength) / (d2 + 0.6);
+            const a = (20 * hole.strength * pull) / (d2 + 0.6);
             const inv = 1 / Math.sqrt(d2 + 1e-4);
             ax += dx * inv * a;
             az += dz * inv * a;
@@ -582,7 +625,7 @@ function Probes() {
       toyField.api.sparks(tmp2, 7, 0.5, 'burst');
     };
     return () => {
-      toyField.api.launchProbe = () => {};
+      toyField.api.launchProbe = () => { };
     };
   }, [sim, camera]);
 
@@ -592,6 +635,7 @@ function Probes() {
     const settings = hud.get().settings;
     const hole = toyField.hole;
     const holeOn = hole.strength > 0.05;
+    const pull = PULL_MULT[settings.gravityPull];
     const trailPos = sim.trailGeometry.getAttribute('position') as THREE.BufferAttribute;
     const trailCol = sim.trailGeometry.getAttribute('color') as THREE.BufferAttribute;
     const headPos = sim.headGeometry.getAttribute('position') as THREE.BufferAttribute;
@@ -618,7 +662,7 @@ function Probes() {
             const dz = hole.local.z - probe.z;
             const d2 = dx * dx + dz * dz;
             if (d2 < 144) {
-              const g = (26 * hole.strength) / (d2 + 0.5);
+              const g = (26 * hole.strength * pull) / (d2 + 0.5);
               const inv = 1 / Math.sqrt(d2 + 1e-4);
               probe.vx += dx * inv * g * h;
               probe.vz += dz * inv * g * h;
@@ -659,7 +703,7 @@ function Probes() {
       // ---- write this slot's buffers -------------------------------------------------------
       const points = probe.trail.length / 2;
       for (let i = 0; i < TRAIL_POINTS - 1; i++) {
-        const vi = (s * stride + i * 2) ;
+        const vi = (s * stride + i * 2);
         if (i < points - 1) {
           const t0 = i / (TRAIL_POINTS - 1);
           const t1 = (i + 1) / (TRAIL_POINTS - 1);
@@ -784,7 +828,8 @@ function SparkLayer() {
     toyField.api.flare = (surfacePoint) => {
       const normal = surfacePoint.clone().normalize();
       const origin = normal.clone().multiplyScalar(SUN_RADIUS * 1.02);
-      emit(origin, 70, 1.5, 'flare', normal);
+      emit(origin, 36, 1.3, 'flare', normal);
+      flareListeners.forEach((listener) => listener(normal));
       pool.flash = 1;
       pool.flashPos.copy(origin);
       const shock = toyField.shock;
@@ -795,8 +840,8 @@ function SparkLayer() {
       hud.unlock('flare');
     };
     return () => {
-      toyField.api.sparks = () => {};
-      toyField.api.flare = () => {};
+      toyField.api.sparks = () => { };
+      toyField.api.flare = () => { };
     };
   }, [pool]);
 
@@ -846,8 +891,8 @@ function SparkLayer() {
       flash.visible = pool.flash > 0;
       if (flash.visible) {
         flash.position.copy(pool.flashPos);
-        flash.scale.setScalar(2 + (1 - pool.flash) * 4);
-        (flash.material as THREE.SpriteMaterial).opacity = pool.flash * 0.85;
+        flash.scale.setScalar(2.6 + (1 - pool.flash) * 6.5);
+        (flash.material as THREE.SpriteMaterial).opacity = pool.flash * pool.flash * 0.9;
       }
     }
   });
@@ -881,6 +926,234 @@ function SparkLayer() {
 }
 
 /* -------------------------------------------------------------------------- */
+/*  Flare prominences: magnetic loops arching off the Sun, plus an ejected plasma cloud */
+/* -------------------------------------------------------------------------- */
+
+const flareListeners = new Set<(normal: THREE.Vector3) => void>();
+
+const LOOP_COUNT = 6;
+const LOOP_POINTS = 34;
+const LOOP_LIFE = 3;
+const CME_COUNT = 46;
+
+interface FlareLoop {
+  active: boolean;
+  age: number;
+  delay: number;
+  omega: number;
+  height: number;
+  seed: number;
+  a: THREE.Vector3;
+  b: THREE.Vector3;
+}
+
+const smooth01 = (v: number) => {
+  const t = clamp01(v);
+  return t * t * (3 - 2 * t);
+};
+
+function FlareLoops() {
+  const sprite = getSprite();
+
+  const gfx = useMemo(() => {
+    const loops: FlareLoop[] = Array.from({ length: LOOP_COUNT }, () => ({
+      active: false,
+      age: 0,
+      delay: 0,
+      omega: 1,
+      height: 1,
+      seed: 0,
+      a: new THREE.Vector3(),
+      b: new THREE.Vector3(),
+    }));
+    const mk = (count: number) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
+      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
+      return g;
+    };
+    return {
+      loops,
+      lineGeometry: mk(LOOP_COUNT * (LOOP_POINTS - 1) * 2),
+      pointGeometry: mk(LOOP_COUNT * LOOP_POINTS),
+      cmeGeometry: mk(CME_COUNT),
+      cmePos: new Float32Array(CME_COUNT * 3),
+      cmeVel: new Float32Array(CME_COUNT * 3),
+      cmeLife: new Float32Array(CME_COUNT),
+      p: new THREE.Vector3(),
+      axis: new THREE.Vector3(),
+      tmp: new THREE.Vector3(),
+    };
+  }, []);
+
+  useEffect(
+    () => () => {
+      gfx.lineGeometry.dispose();
+      gfx.pointGeometry.dispose();
+      gfx.cmeGeometry.dispose();
+    },
+    [gfx],
+  );
+
+  useEffect(() => {
+    const onFlare = (normal: THREE.Vector3) => {
+      const { loops, axis, tmp } = gfx;
+      for (const loop of loops) {
+        loop.a
+          .set(normal.x + (rand() - 0.5) * 0.7, normal.y + (rand() - 0.5) * 0.7, normal.z + (rand() - 0.5) * 0.7)
+          .normalize();
+        axis.set(rand() - 0.5, rand() - 0.5, rand() - 0.5).cross(loop.a).normalize();
+        const angle = 0.3 + rand() * 0.5;
+        loop.b.copy(loop.a).applyAxisAngle(axis, angle);
+        loop.omega = angle;
+        loop.height = 0.45 + rand() * 0.95;
+        loop.delay = rand() * 0.4;
+        loop.age = 0;
+        loop.seed = rand() * 10;
+        loop.active = true;
+      }
+      // Coronal mass ejection: a loose cloud thrown out along the flare's direction.
+      for (let i = 0; i < CME_COUNT; i++) {
+        tmp.set(normal.x + (rand() - 0.5) * 0.9, normal.y + (rand() - 0.5) * 0.9, normal.z + (rand() - 0.5) * 0.9).normalize();
+        const speed = 1.4 + rand() * 2.2;
+        gfx.cmePos[i * 3] = tmp.x * SUN_RADIUS * 1.08;
+        gfx.cmePos[i * 3 + 1] = tmp.y * SUN_RADIUS * 1.08;
+        gfx.cmePos[i * 3 + 2] = tmp.z * SUN_RADIUS * 1.08;
+        gfx.cmeVel[i * 3] = tmp.x * speed;
+        gfx.cmeVel[i * 3 + 1] = tmp.y * speed;
+        gfx.cmeVel[i * 3 + 2] = tmp.z * speed;
+        gfx.cmeLife[i] = 1;
+      }
+    };
+    flareListeners.add(onFlare);
+    return () => {
+      flareListeners.delete(onFlare);
+    };
+  }, [gfx]);
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, MAX_DT);
+    const { loops, p } = gfx;
+    const linePos = gfx.lineGeometry.getAttribute('position') as THREE.BufferAttribute;
+    const lineCol = gfx.lineGeometry.getAttribute('color') as THREE.BufferAttribute;
+    const pointPos = gfx.pointGeometry.getAttribute('position') as THREE.BufferAttribute;
+    const pointCol = gfx.pointGeometry.getAttribute('color') as THREE.BufferAttribute;
+
+    for (let l = 0; l < LOOP_COUNT; l++) {
+      const loop = loops[l];
+      let brightness = 0;
+      let lift = 0;
+      let local = 0;
+      if (loop.active) {
+        loop.age += dt;
+        local = loop.age - loop.delay;
+        if (local > LOOP_LIFE) loop.active = false;
+        else if (local > 0) {
+          const rise = 1 - Math.pow(1 - clamp01(local / 0.8), 3);
+          const fade = smooth01((local - 1.3) / (LOOP_LIFE - 1.3));
+          brightness = rise * (1 - fade);
+          lift = rise * (1 - fade * 0.75);
+        }
+      }
+      const sinOmega = Math.sin(loop.omega);
+      for (let i = 0; i < LOOP_POINTS; i++) {
+        const t = i / (LOOP_POINTS - 1);
+        const arc = Math.sin(Math.PI * t);
+        // Spherical interpolation between the two footpoints, lifted into an arch with a little writhe.
+        p.copy(loop.a)
+          .multiplyScalar(Math.sin((1 - t) * loop.omega) / sinOmega)
+          .addScaledVector(loop.b, Math.sin(t * loop.omega) / sinOmega)
+          .normalize();
+        const radius =
+          SUN_RADIUS * 1.0 +
+          lift * loop.height * Math.pow(arc, 0.75) +
+          0.05 * Math.sin(t * 13 + local * 5 + loop.seed) * arc * lift;
+        p.multiplyScalar(radius);
+
+        const flicker = 0.72 + 0.28 * Math.sin(local * 17 + i * 0.8 + loop.seed);
+        const k = brightness * flicker;
+        // White-hot at the footpoints, deepening to orange at the apex.
+        const r = k;
+        const g = k * (0.93 - 0.42 * arc);
+        const b = k * (0.78 - 0.58 * arc);
+        const vi = l * LOOP_POINTS + i;
+        pointPos.setXYZ(vi, p.x, p.y, p.z);
+        const foot = 1 + 0.9 * Math.pow(1 - arc, 3);
+        pointCol.setXYZ(vi, r * 0.4 * foot, g * 0.4 * foot, b * 0.4 * foot);
+
+        const li = (l * (LOOP_POINTS - 1) + i) * 2;
+        if (i < LOOP_POINTS - 1) {
+          linePos.setXYZ(li, p.x, p.y, p.z);
+          lineCol.setXYZ(li, r, g, b);
+        }
+        if (i > 0) {
+          const prev = (l * (LOOP_POINTS - 1) + i - 1) * 2 + 1;
+          linePos.setXYZ(prev, p.x, p.y, p.z);
+          lineCol.setXYZ(prev, r, g, b);
+        }
+      }
+    }
+    linePos.needsUpdate = true;
+    lineCol.needsUpdate = true;
+    pointPos.needsUpdate = true;
+    pointCol.needsUpdate = true;
+
+    const cmePos = gfx.cmeGeometry.getAttribute('position') as THREE.BufferAttribute;
+    const cmeCol = gfx.cmeGeometry.getAttribute('color') as THREE.BufferAttribute;
+    for (let i = 0; i < CME_COUNT; i++) {
+      if (gfx.cmeLife[i] <= 0) {
+        cmeCol.setXYZ(i, 0, 0, 0);
+        continue;
+      }
+      gfx.cmeLife[i] = Math.max(0, gfx.cmeLife[i] - dt * 0.3);
+      const drag = Math.exp(-dt * 0.7);
+      for (let c = 0; c < 3; c++) {
+        gfx.cmeVel[i * 3 + c] *= drag;
+        gfx.cmePos[i * 3 + c] += gfx.cmeVel[i * 3 + c] * dt;
+      }
+      const f = gfx.cmeLife[i];
+      const k = f * f * 0.2;
+      cmePos.setXYZ(i, gfx.cmePos[i * 3], gfx.cmePos[i * 3 + 1], gfx.cmePos[i * 3 + 2]);
+      cmeCol.setXYZ(i, k, k * 0.5, k * 0.2);
+    }
+    cmePos.needsUpdate = true;
+    cmeCol.needsUpdate = true;
+  });
+
+  return (
+    <>
+      <lineSegments geometry={gfx.lineGeometry} frustumCulled={false}>
+        <lineBasicMaterial vertexColors transparent blending={THREE.AdditiveBlending} depthWrite={false} fog={false} />
+      </lineSegments>
+      <points geometry={gfx.pointGeometry} frustumCulled={false}>
+        <pointsMaterial
+          vertexColors
+          map={sprite}
+          size={15}
+          sizeAttenuation={false}
+          transparent
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
+          fog={false}
+        />
+      </points>
+      <points geometry={gfx.cmeGeometry} frustumCulled={false}>
+        <pointsMaterial
+          vertexColors
+          map={sprite}
+          size={46}
+          sizeAttenuation={false}
+          transparent
+          blending={THREE.AdditiveBlending}
+          depthWrite={false}
+          fog={false}
+        />
+      </points>
+    </>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /*  Shockwave ring                                                            */
 /* -------------------------------------------------------------------------- */
 
@@ -901,13 +1174,36 @@ const SHOCK_FRAGMENT = /* glsl */ `
   uniform float uAlpha;
   uniform float uSize;
   varying vec2 vUv;
+
+  float hash(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+
   void main() {
-    float d = length(vUv - vec2(0.5)) * uSize;
-    float ring = smoothstep(0.35, 0.0, abs(d - uRadius));
-    float wake = smoothstep(uRadius - 5.0, uRadius, d) * step(d, uRadius) * 0.16;
-    float a = (ring * 0.8 + wake) * uAlpha;
+    vec2 c = (vUv - 0.5) * uSize;
+    float d = length(c);
+    float ang = atan(c.y, c.x);
+    float width = 1.2 + uRadius * 0.08;
+    float x = (d - uRadius) / width;
+
+    // A soft, uneven band of heated plasma rather than a hard ring, trailing a faint wake.
+    float lobes = 0.45 + 1.0 * noise(vec2(ang * 3.0 + 2.0, uRadius * 0.22));
+    float fine = 0.75 + 0.25 * noise(vec2(ang * 14.0, d * 0.9));
+    float front = exp(-x * x * 1.3);
+    float wake = exp(-pow((x + 2.1) / 1.5, 2.0));
+    float a = (front * 0.22 + wake * 0.06) * lobes * fine * uAlpha;
     if (a < 0.003) discard;
-    gl_FragColor = vec4(1.0, 0.9, 0.76, a);
+    vec3 col = mix(vec3(1.0, 0.52, 0.24), vec3(1.0, 0.9, 0.74), front);
+    gl_FragColor = vec4(col, a);
   }
 `;
 
@@ -1108,6 +1404,7 @@ export default function SpaceToys({
     <>
       <ToyInput />
       <SparkLayer />
+      <FlareLoops />
       <Constellation starsRef={starsRef} />
       {/* Everything below lives in the orbital plane's frame, so the Sun is the origin. */}
       <group rotation={SYSTEM_TILT}>

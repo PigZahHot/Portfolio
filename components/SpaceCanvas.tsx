@@ -22,7 +22,7 @@ import {
   projects,
 } from '@/data/portfolioData';
 import type { CelestialNode, NodeSectionId, ProjectItem, SectionId } from '@/types/portfolio';
-import { hud, useHud } from '@/lib/hudStore';
+import { PULL_MULT, hud, useHud } from '@/lib/hudStore';
 import { SYSTEM_ROTATION, SYSTEM_TILT, toyField } from '@/lib/toyField';
 import type { StarData } from '@/lib/toyField';
 import SpaceToys from './SpaceToys';
@@ -993,7 +993,7 @@ function ProjectMoon({
       spring.tmp.copy(hole.world).sub(worldPos);
       const d2 = spring.tmp.lengthSq();
       if (d2 < 64) {
-        spring.acc.addScaledVector(spring.tmp.normalize(), (9 * hole.strength) / (d2 + 1));
+        spring.acc.addScaledVector(spring.tmp.normalize(), (9 * hole.strength * PULL_MULT[hud.get().settings.gravityPull]) / (d2 + 1));
         if (hole.strength > 0.5) toyField.influencedAt = performance.now();
       }
     }
