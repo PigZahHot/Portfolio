@@ -90,16 +90,19 @@ const VOID_COLOR = '#040406';
 
 const TEXTURE_URLS = {
   sun: '/textures/2k_sun.jpg',
-  earth: '/textures/2k_earth_daymap.jpg',
-  night: '/textures/2k_earth_nightmap.jpg',
   forge: '/textures/2k_forge_albedo.jpg',
   forgeGlow: '/textures/2k_forge_emissive.jpg',
   forgeBump: '/textures/2k_forge_bump.jpg',
-  clouds: '/textures/2k_earth_clouds.jpg',
-  gas: '/textures/2k_saturn.jpg',
-  ring: '/textures/2k_saturn_ring_alpha.png',
-  rock: '/textures/2k_mars.jpg',
-  ceres: '/textures/2k_ceres_fictional.jpg',
+  storm: '/textures/2k_storm_albedo.jpg',
+  stormGlow: '/textures/2k_storm_emissive.jpg',
+  stormBump: '/textures/2k_storm_bump.jpg',
+  home: '/textures/2k_home_albedo.jpg',
+  homeNight: '/textures/2k_home_night.jpg',
+  homeBump: '/textures/2k_home_bump.jpg',
+  homeClouds: '/textures/2k_home_clouds.jpg',
+  ice: '/textures/2k_ice_albedo.jpg',
+  iceGlow: '/textures/2k_ice_emissive.jpg',
+  iceBump: '/textures/2k_ice_bump.jpg',
 } as const;
 
 type TextureKey = keyof typeof TEXTURE_URLS;
@@ -108,14 +111,14 @@ type SceneTextures = Record<TextureKey, THREE.Texture>;
 /** Colour maps are sRGB; the cloud map is data used as an alpha mask and stays linear. */
 const ALBEDO_KEYS: ReadonlySet<TextureKey> = new Set<TextureKey>([
   'sun',
-  'earth',
-  'night',
   'forge',
   'forgeGlow',
-  'gas',
-  'ring',
-  'rock',
-  'ceres',
+  'storm',
+  'stormGlow',
+  'home',
+  'homeNight',
+  'ice',
+  'iceGlow',
 ]);
 
 // Start the downloads as soon as this chunk loads, before the canvas has mounted.
@@ -228,8 +231,6 @@ const STAR_COUNT = 2800;
 const STAR_VERTEX = /* glsl */ `
   uniform float uTime;
   uniform float uPixelRatio;
-  uniform vec3 uHole;     // black hole: NDC x, y and lens radius (0 = no lens)
-  uniform float uAspect;
   attribute float aSize;
   attribute float aPhase;
   attribute float aTwinkle;
@@ -238,24 +239,11 @@ const STAR_VERTEX = /* glsl */ `
   varying float vAlpha;
 
   void main() {
-    float twinkle = 0.65 + 0.35 * sin(uTime * aTwinkle + aPhase);
+    float twinkle = 0.8 + 0.2 * sin(uTime * aTwinkle + aPhase);
     vColor = aColor;
     vAlpha = twinkle;
     gl_PointSize = aSize * uPixelRatio * (0.8 + 0.2 * twinkle);
-    vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-
-    // Gravitational lens: stars near the black hole are pushed outward (the first lensed image),
-    // which empties its centre and bunches them into a faint ring.
-    if (uHole.z > 0.0001 && clip.w > 0.0) {
-      vec2 ndc = clip.xy / clip.w;
-      vec2 d = (ndc - uHole.xy) * vec2(uAspect, 1.0);
-      float b = length(d) + 1e-4;
-      float e = uHole.z;
-      float image = 0.5 * (b + sqrt(b * b + 4.0 * e * e));
-      d *= image / b;
-      clip.xy = (uHole.xy + d / vec2(uAspect, 1.0)) * clip.w;
-    }
-    gl_Position = clip;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
 
@@ -264,10 +252,13 @@ const STAR_FRAGMENT = /* glsl */ `
   varying float vAlpha;
 
   void main() {
-    float d = length(gl_PointCoord - vec2(0.5));
-    float a = smoothstep(0.5, 0.0, d) * vAlpha;
+    float d = length(gl_PointCoord - vec2(0.5)) * 2.0;
+    // Bright pinpoint core plus a soft halo.
+    float core = exp(-d * d * 14.0);
+    float halo = exp(-d * d * 3.2) * 0.35;
+    float a = (core + halo) * vAlpha;
     if (a < 0.01) discard;
-    gl_FragColor = vec4(vColor, a);
+    gl_FragColor = vec4(vColor * 1.35, min(a, 1.0));
   }
 `;
 
@@ -302,12 +293,12 @@ function Starfield({ paused, starsRef }: { paused: boolean; starsRef?: RefObject
       const pick = rand();
       const c =
         pick < 0.55 ? palette[0] : pick < 0.8 ? palette[1] : pick < 0.95 ? palette[2] : palette[3];
-      const brightness = 0.4 + rand() * 0.6;
+      const brightness = 0.75 + rand() * 0.5;
       colors[i * 3] = c[0] * brightness;
       colors[i * 3 + 1] = c[1] * brightness;
       colors[i * 3 + 2] = c[2] * brightness;
 
-      sizes[i] = 1.2 + Math.pow(rand(), 3) * 2.8;
+      sizes[i] = 2.2 + Math.pow(rand(), 3) * 4.2;
       phases[i] = rand() * Math.PI * 2;
       twinkles[i] = 0.5 + rand() * 1.8;
     }
@@ -320,12 +311,7 @@ function Starfield({ paused, starsRef }: { paused: boolean; starsRef?: RefObject
     geometry.setAttribute('aTwinkle', new THREE.BufferAttribute(twinkles, 1));
 
     const material = new THREE.ShaderMaterial({
-      uniforms: {
-        uTime: { value: 0 },
-        uPixelRatio: { value: 1 },
-        uHole: { value: new THREE.Vector3() },
-        uAspect: { value: 1 },
-      },
+      uniforms: { uTime: { value: 0 }, uPixelRatio: { value: 1 } },
       vertexShader: STAR_VERTEX,
       fragmentShader: STAR_FRAGMENT,
       transparent: true,
@@ -364,9 +350,6 @@ function Starfield({ paused, starsRef }: { paused: boolean; starsRef?: RefObject
     }
     material.uniforms.uTime.value = timeRef.current;
     material.uniforms.uPixelRatio.value = state.gl.getPixelRatio();
-    const lens = toyField.hole.ndc;
-    material.uniforms.uHole.value.set(lens.x, lens.y, lens.e);
-    material.uniforms.uAspect.value = state.size.width / Math.max(state.size.height, 1);
   });
 
   return (
@@ -614,7 +597,7 @@ function CentralCore({ paused, textures }: { paused: boolean; textures: SceneTex
 /* -------------------------------------------------------------------------- */
 
 interface PlanetStyle {
-  map: Exclude<TextureKey, 'sun' | 'night' | 'clouds' | 'ring' | 'forgeGlow' | 'forgeBump'>;
+  map: 'forge' | 'storm' | 'home' | 'ice';
   /** Axial tilt (radians). */
   tilt: number;
   /** Surface spin (rad/s). */
@@ -624,34 +607,45 @@ interface PlanetStyle {
   clouds?: boolean;
   /** Orbiting logo medallions, one per project. */
   moons?: boolean;
-  /** Molten "forge world": emissive fault lines that glow on both the day and night sides. */
-  forge?: boolean;
+  /** Emissive fault lines (molten forge, glowing ice cracks) that show on both the day and night sides. */
+  glow?: { emissive: TextureKey; bump: TextureKey; intensity: number; bumpScale: number };
+  /** Limb scattering colour. */
+  atmosphereColor?: string;
   /** City lights (night map) that show only on the side facing away from the Sun. */
   nightLights?: boolean;
-  ring?: boolean;
   debris?: boolean;
   /** Fresnel limb opacity. */
   atmosphere: number;
 }
 
 const PLANET_STYLES: Record<NodeSectionId, PlanetStyle> = {
-  projects: { map: 'forge', tilt: 0.41, spin: 0.22, bump: 0, forge: true, moons: true, atmosphere: 0.08 },
-  skills: { map: 'gas', tilt: 0.47, spin: 0.5, bump: 0, ring: true, atmosphere: 0.2 },
-  about: { map: 'rock', tilt: 0.44, spin: 0.28, bump: 0.4, debris: true, atmosphere: 0.12 },
-  contact: { map: 'ceres', tilt: 0.2, spin: 0.2, bump: 0.4, debris: true, atmosphere: 0.18 },
+  projects: {
+    map: 'forge', tilt: 0.41, spin: 0.22, bump: 0, moons: true, atmosphere: 0.08,
+    glow: { emissive: 'forgeGlow', bump: 'forgeBump', intensity: 1.3, bumpScale: 1.5 },
+  },
+  // Fulgora-style storm world: dark plains, lighter mesas, and lightning that lights up the surface.
+  skills: {
+    map: 'storm', tilt: 0.47, spin: 0.2, bump: 0, atmosphere: 0.2, atmosphereColor: '#b9a2ff',
+    glow: { emissive: 'stormGlow', bump: 'stormBump', intensity: 1.8, bumpScale: 2.6 },
+  },
+  // Nauvis-style home world: olive land, shallow seas, clouds, and amber city lights on the night side.
+  about: { map: 'home', tilt: 0.41, spin: 0.28, bump: 0, clouds: true, nightLights: true, debris: true, atmosphere: 0.3, atmosphereColor: '#7fb2e0' },
+  // Aquilo-style ammonia-ice world: pale crust, dark frozen seas, faint glowing fractures.
+  contact: {
+    map: 'ice', tilt: 0.2, spin: 0.2, bump: 0, debris: true, atmosphere: 0.26, atmosphereColor: '#a8e6ff',
+    glow: { emissive: 'iceGlow', bump: 'iceBump', intensity: 1.0, bumpScale: 2.0 },
+  },
 };
-
-// Relative to the planet radius: with the 0.52 Saturn this gives rings of [0.65, 1.15].
-const RING_INNER = 1.25;
-const RING_OUTER = 2.2;
 
 /**
  * Earth's city lights: a standard material whose emissive map is faded out wherever the surface
  * faces the Sun (which sits at the world origin), so the lights only show on the dark side.
  */
-function createNightLitMaterial(day: THREE.Texture, night: THREE.Texture) {
+function createNightLitMaterial(day: THREE.Texture, night: THREE.Texture, bump: THREE.Texture) {
   const material = new THREE.MeshStandardMaterial({
     map: day,
+    bumpMap: bump,
+    bumpScale: 2.2,
     emissive: new THREE.Color('#ffffff'),
     emissiveMap: night,
     emissiveIntensity: 0.8,
@@ -674,42 +668,6 @@ function createNightLitMaterial(day: THREE.Texture, night: THREE.Texture) {
   };
   material.customProgramCacheKey = () => 'earth-night-lights';
   return material;
-}
-
-/**
- * RingGeometry's default UVs are planar (a square projection), which smears a 1-D ring strip.
- * Rewrite them so U runs radially from the inner to the outer edge: gaps then form concentric circles.
- */
-function PlanetRing({ radius, texture }: { radius: number; texture: THREE.Texture }) {
-  const geometry = useMemo(() => {
-    const inner = radius * RING_INNER;
-    const outer = radius * RING_OUTER;
-    const geom = new THREE.RingGeometry(inner, outer, 128, 1);
-    const position = geom.getAttribute('position');
-    const uv = geom.getAttribute('uv');
-    for (let i = 0; i < position.count; i++) {
-      const r = Math.hypot(position.getX(i), position.getY(i));
-      uv.setXY(i, (r - inner) / (outer - inner), 0.5);
-    }
-    uv.needsUpdate = true;
-    return geom;
-  }, [radius]);
-
-  useEffect(() => () => geometry.dispose(), [geometry]);
-
-  return (
-    <mesh rotation={[-Math.PI / 2, 0, 0]} geometry={geometry}>
-      <meshStandardMaterial
-        map={texture}
-        transparent
-        alphaTest={0.01}
-        side={THREE.DoubleSide}
-        depthWrite={false}
-        roughness={1}
-        metalness={0}
-      />
-    </mesh>
-  );
 }
 
 /* -------------------------------------------------------------------------- */
@@ -795,13 +753,30 @@ function HitTarget({
 
 const MOON_RADIUS = 0.18;         // was 0.35 — smaller moons
 const MOON_BASE_RADIUS = 2.0;     // was 1.4 — further from planet so it doesn't crowd
-const MOON_RADIUS_STEP = 0.55;    // was 0.75 — tighter spacing so they still cluster near planet
+const MOON_RADIUS_STEP = 0.5;     // distance between orbit shells
 const MOON_TILTS = [0.25, -0.35, 0.15, -0.1];
+
+/**
+ * Moons are packed into shells (shared orbits) instead of one orbit each, so the system stays compact
+ * however many projects there are: shell 0 holds 3 moons, shell 1 holds 5, shell 2 holds 7, ...
+ * (3 projects = 1 ring, 8 = 2 rings, 15 = 3 rings, 24 = 4 rings).
+ */
+const shellCapacity = (shell: number) => 3 + 2 * shell;
+function moonLayout(index: number, total: number) {
+  let shell = 0;
+  let start = 0;
+  while (index >= start + shellCapacity(shell)) {
+    start += shellCapacity(shell);
+    shell += 1;
+  }
+  return { shell, slot: index - start, inShell: Math.min(shellCapacity(shell), total - start) };
+}
+const moonShellCount = (total: number) => (total > 0 ? moonLayout(total - 1, total).shell + 1 : 0);
 /** Half-width of the logo as a fraction of the ball radius: 0.72 keeps the whole square inside the disc. */
 const DECAL_HALF_WIDTH = 0.72;
 /** Farthest distance from the planet's centre that any moon reaches. */
 const MOON_EXTENT =
-  MOON_BASE_RADIUS + Math.max(0, projects.length - 1) * MOON_RADIUS_STEP + MOON_RADIUS;
+  MOON_BASE_RADIUS + Math.max(0, moonShellCount(projects.length) - 1) * MOON_RADIUS_STEP + MOON_RADIUS;
 /** Camera distance when zoomed onto a single moon: comfortable framing with full view of surroundings. */
 const MOON_FOCUS_DISTANCE = 2.8;
 
@@ -970,10 +945,11 @@ function ProjectMoon({
     [],
   );
 
-  const radius = MOON_BASE_RADIUS + index * MOON_RADIUS_STEP;
-  const speed = (0.9 / (1 + index * 0.35)) * (index % 2 === 0 ? 1 : -1);
-  const phase = (index / Math.max(total, 1)) * Math.PI * 2;
-  const tilt = MOON_TILTS[index % MOON_TILTS.length];
+  const { shell, slot, inShell } = moonLayout(index, total);
+  const radius = MOON_BASE_RADIUS + shell * MOON_RADIUS_STEP;
+  const speed = (0.9 / (1 + shell * 0.45)) * (shell % 2 === 0 ? 1 : -1);
+  const phase = (slot / Math.max(inShell, 1)) * Math.PI * 2 + shell * 0.8;
+  const tilt = MOON_TILTS[shell % MOON_TILTS.length];
 
   const orbitGeometry = useMemo(() => {
     const points: THREE.Vector3[] = [];
@@ -1052,9 +1028,12 @@ function ProjectMoon({
 
   return (
     <group ref={orbitRef} rotation={[tilt, 0, tilt * 0.5]}>
-      <lineLoop geometry={orbitGeometry}>
-        <lineBasicMaterial ref={lineMaterialRef} color="#a1a1aa" transparent opacity={0.14} />
-      </lineLoop>
+      {/* One orbit line per shell, drawn by the shell's first moon. */}
+      {slot === 0 && (
+        <lineLoop geometry={orbitGeometry}>
+          <lineBasicMaterial ref={lineMaterialRef} color="#a1a1aa" transparent opacity={0.14} />
+        </lineLoop>
+      )}
       <group ref={bodyRef}>
         <MoonFace project={project} />
         <HitTarget
@@ -1127,8 +1106,8 @@ function OrbitNode({
   const surface = textures[style.map];
 
   const nightMaterial = useMemo(
-    () => (style.nightLights ? createNightLitMaterial(surface, textures.night) : null),
-    [style.nightLights, surface, textures.night],
+    () => (style.nightLights ? createNightLitMaterial(surface, textures.homeNight, textures.homeBump) : null),
+    [style.nightLights, surface, textures.homeNight, textures.homeBump],
   );
   useEffect(() => () => nightMaterial?.dispose(), [nightMaterial]);
 
@@ -1185,17 +1164,17 @@ function OrbitNode({
       <group ref={bodyRef} position={initialPosition}>
         <group>
           {/* Axial tilt: spin, clouds and rings share it */}
-          <group rotation={[style.ring ? 0.35 : 0, 0, style.tilt]}>
+          <group rotation={[0, 0, style.tilt]}>
             <mesh ref={planetRef}>
               <sphereGeometry args={[node.size, 64, 64]} />
-              {style.forge ? (
+              {style.glow ? (
                 <meshStandardMaterial
                   map={surface}
-                  bumpMap={textures.forgeBump}
-                  bumpScale={1.5}
+                  bumpMap={textures[style.glow.bump]}
+                  bumpScale={style.glow.bumpScale}
                   emissive="#ffffff"
-                  emissiveMap={textures.forgeGlow}
-                  emissiveIntensity={1.3}
+                  emissiveMap={textures[style.glow.emissive]}
+                  emissiveIntensity={style.glow.intensity}
                   roughness={0.9}
                   metalness={0.1}
                 />
@@ -1217,7 +1196,7 @@ function OrbitNode({
                 <sphereGeometry args={[node.size, 64, 64]} />
                 <meshStandardMaterial
                   color="#ffffff"
-                  alphaMap={textures.clouds}
+                  alphaMap={textures.homeClouds}
                   transparent
                   depthWrite={false}
                   roughness={1}
@@ -1226,11 +1205,10 @@ function OrbitNode({
               </mesh>
             )}
 
-            {style.ring && <PlanetRing radius={node.size} texture={textures.ring} />}
           </group>
 
           <HitTarget
-            radius={node.size * (style.ring ? 2.4 : 1.8)}
+            radius={node.size * (1.8)}
             label={node.label}
             hover={hover}
             onSelect={() => onSelectSection(node.id)}
@@ -1253,7 +1231,7 @@ function OrbitNode({
           <Atmosphere
             radius={node.size}
             scale={1.028}
-            color="#e4e4e7"
+            color={style.atmosphereColor ?? '#e4e4e7'}
             opacity={style.atmosphere}
             power={4}
           />
@@ -1506,9 +1484,8 @@ function CameraRig({
   activeProject,
   paused,
   clockRef,
-  pointerRef,
   moonPositions,
-}: PointerProps & {
+}: {
   activeSection: SectionId;
   activeProject: string | null;
   paused: boolean;
@@ -1618,14 +1595,6 @@ function CameraRig({
     } else {
       desiredPos.copy(OVERVIEW_POSITION).multiplyScalar(fit);
       desiredLook.set(0, 0, 0);
-    }
-
-    const pointer = pointerRef.current;
-    if (!paused && pointer.active && !activeProject) {
-      scratch.camRight.setFromMatrixColumn(camera.matrix, 0);
-      scratch.camUp.setFromMatrixColumn(camera.matrix, 1);
-      desiredPos.addScaledVector(scratch.camRight, pointer.x * 0.9);
-      desiredPos.addScaledVector(scratch.camUp, pointer.y * 0.55);
     }
 
     if (!scratch.ready) {
@@ -1752,7 +1721,6 @@ export default function SpaceCanvas({
             activeProject={activeProject}
             paused={paused}
             clockRef={clockRef}
-            pointerRef={pointerRef}
             moonPositions={moonPositions}
           />
         </Canvas>
