@@ -154,9 +154,8 @@ function SimClock({
   const timeScale = useRef(1);
   useFrame((_, delta) => {
     const dt = Math.min(delta, MAX_DT);
-    // Orbits ease almost to a stop while the pointer is over a moon, so it is easy to click.
     // Planet hover no longer slows the clock — it only triggers the scale-up cue.
-    timeScale.current = THREE.MathUtils.damp(timeScale.current, hoverRef.current > 0 ? 0.12 : 1, 6, dt);
+    timeScale.current = THREE.MathUtils.damp(timeScale.current, 1, 6, dt);
     if (!paused) clockRef.current += dt * timeScale.current;
   });
   return null;
@@ -229,6 +228,8 @@ const STAR_COUNT = 2800;
 const STAR_VERTEX = /* glsl */ `
   uniform float uTime;
   uniform float uPixelRatio;
+  uniform vec3 uHole;     // black hole: NDC x, y and lens radius (0 = no lens)
+  uniform float uAspect;
   attribute float aSize;
   attribute float aPhase;
   attribute float aTwinkle;
@@ -241,7 +242,20 @@ const STAR_VERTEX = /* glsl */ `
     vColor = aColor;
     vAlpha = twinkle;
     gl_PointSize = aSize * uPixelRatio * (0.8 + 0.2 * twinkle);
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+
+    // Gravitational lens: stars near the black hole are pushed outward (the first lensed image),
+    // which empties its centre and bunches them into a faint ring.
+    if (uHole.z > 0.0001 && clip.w > 0.0) {
+      vec2 ndc = clip.xy / clip.w;
+      vec2 d = (ndc - uHole.xy) * vec2(uAspect, 1.0);
+      float b = length(d) + 1e-4;
+      float e = uHole.z;
+      float image = 0.5 * (b + sqrt(b * b + 4.0 * e * e));
+      d *= image / b;
+      clip.xy = (uHole.xy + d / vec2(uAspect, 1.0)) * clip.w;
+    }
+    gl_Position = clip;
   }
 `;
 
@@ -306,7 +320,12 @@ function Starfield({ paused, starsRef }: { paused: boolean; starsRef?: RefObject
     geometry.setAttribute('aTwinkle', new THREE.BufferAttribute(twinkles, 1));
 
     const material = new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 }, uPixelRatio: { value: 1 } },
+      uniforms: {
+        uTime: { value: 0 },
+        uPixelRatio: { value: 1 },
+        uHole: { value: new THREE.Vector3() },
+        uAspect: { value: 1 },
+      },
       vertexShader: STAR_VERTEX,
       fragmentShader: STAR_FRAGMENT,
       transparent: true,
@@ -345,6 +364,9 @@ function Starfield({ paused, starsRef }: { paused: boolean; starsRef?: RefObject
     }
     material.uniforms.uTime.value = timeRef.current;
     material.uniforms.uPixelRatio.value = state.gl.getPixelRatio();
+    const lens = toyField.hole.ndc;
+    material.uniforms.uHole.value.set(lens.x, lens.y, lens.e);
+    material.uniforms.uAspect.value = state.size.width / Math.max(state.size.height, 1);
   });
 
   return (
@@ -997,8 +1019,8 @@ function ProjectMoon({
         if (hole.strength > 0.5) toyField.influencedAt = performance.now();
       }
     }
-    const shock = toyField.shock;
-    if (shock.active) {
+    for (const shock of toyField.shocks) {
+      if (!shock.active) continue;
       const dist = worldPos.length();
       if (shock.prev < dist && dist <= shock.radius) {
         spring.vel.addScaledVector(spring.tmp.copy(worldPos).normalize(), 1.7);
@@ -1136,11 +1158,17 @@ function OrbitNode({
     const glow = glowRef.current;
     if (glow) {
       let level = 0;
-      const shock = toyField.shock;
-      if (shock.active && body) {
-        body.getWorldPosition(glowPos);
-        const off = (glowPos.length() - shock.radius) / 1.8;
-        level = Math.exp(-off * off) * shock.alpha;
+      if (body) {
+        let measured = false;
+        for (const shock of toyField.shocks) {
+          if (!shock.active) continue;
+          if (!measured) {
+            body.getWorldPosition(glowPos);
+            measured = true;
+          }
+          const off = (glowPos.length() - shock.radius) / 1.8;
+          level = Math.max(level, Math.exp(-off * off) * shock.alpha);
+        }
       }
       glow.visible = level > 0.01;
       if (glow.visible) (glow.material as THREE.MeshBasicMaterial).opacity = level * 0.6;

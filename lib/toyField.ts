@@ -6,6 +6,7 @@ export const SYSTEM_ROTATION = new THREE.Euler(...SYSTEM_TILT);
 export const SYSTEM_QUAT = new THREE.Quaternion().setFromEuler(SYSTEM_ROTATION);
 export const SYSTEM_QUAT_INV = SYSTEM_QUAT.clone().invert();
 
+export const MAX_SHOCKS = 10;
 export const SUN_RADIUS = 1.1;
 /** A probe that comes closer than this to the Sun's centre burns up in the corona. */
 export const SUN_BURN_RADIUS = 1.45;
@@ -32,9 +33,11 @@ export const toyField = {
     holdTime: 0,
     local: new THREE.Vector3(),
     world: new THREE.Vector3(),
+    /** Screen-space position (NDC) and lens radius (NDC, already scaled by strength), for the starfield warp. */
+    ndc: { x: 0, y: 0, e: 0 },
   },
-  /** Shockwave front, in world units from the Sun. */
-  shock: { active: false, radius: 0, prev: 0, alpha: 0 },
+  /** Shockwave fronts (radius in world units from the Sun). Several can be in flight at once. */
+  shocks: Array.from({ length: MAX_SHOCKS }, () => ({ active: false, radius: 0, prev: 0, alpha: 0 })),
   /** performance.now() of the last frame in which the hole bent a probe or a moon. */
   influencedAt: 0,
   /** Dust grains swallowed during the current hold. */
@@ -44,9 +47,9 @@ export const toyField = {
   draw: { active: false, x: 0, y: 0 },
   holeInput: { active: false, x: 0, y: 0 },
   api: {
-    launchProbe: () => {},
-    flare: () => {},
-    sparks: () => {},
+    launchProbe: () => { },
+    flare: () => { },
+    sparks: () => { },
   } as ToyApi,
 };
 

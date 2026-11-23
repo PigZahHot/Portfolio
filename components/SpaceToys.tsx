@@ -7,6 +7,7 @@ import * as THREE from 'three';
 
 import { GLOW_MULT, PULL_MULT, hud } from '@/lib/hudStore';
 import {
+  MAX_SHOCKS,
   SUN_BURN_RADIUS,
   SUN_RADIUS,
   SYSTEM_QUAT,
@@ -289,8 +290,8 @@ const HOLE_VERTEX = /* glsl */ `
 `;
 
 /**
- * The black hole is only a dark warp of space: an opaque shadow, a soft darkening that swallows the
- * stars around it, and faint ripples drawn inward. It emits no light of its own.
+ * The black hole is a dim warp in space rather than an object: a soft pit that fades into the sky with
+ * no edge and no rings, plus (in Starfield) a lens that pushes nearby stars outward.
  */
 const HOLE_FRAGMENT = /* glsl */ `
   uniform float uTime;
@@ -302,30 +303,25 @@ const HOLE_FRAGMENT = /* glsl */ `
     float rad = length(p);
     if (rad > 1.0) discard;
 
-    const float shadowR = 0.25;
-    float shadow = smoothstep(shadowR + 0.012, shadowR - 0.012, rad);
+    // Smooth darkening with a long, edgeless falloff.
+    float pit = pow(smoothstep(0.62, 0.0, rad), 1.8) * 0.82;
 
-    // Space around the hole is drawn down into the dark, fading out smoothly toward the edge.
-    float halo = exp(-(rad - shadowR) * 5.5) * 0.78 * smoothstep(1.0, 0.7, rad) * step(shadowR, rad);
-
-    // Faint ripples running inward: the grid of space being pulled in.
-    float wave = 0.5 + 0.5 * sin(rad * 46.0 + uTime * 3.2);
-    float ripple = wave * exp(-(rad - shadowR) * 7.0) * smoothstep(shadowR, shadowR + 0.05, rad);
-    vec3 tint = vec3(0.7, 0.72, 0.78) * ripple * 0.07;
-
-    float a = clamp(shadow + halo, 0.0, 1.0) * uStrength;
-    if (a < 0.003 && ripple < 0.01) discard;
-    gl_FragColor = vec4(tint * uStrength, a);
+    float a = pit * uStrength;
+    if (a < 0.003) discard;
+    gl_FragColor = vec4(0.0, 0.0, 0.0, a);
   }
 `;
 
-const HOLE_SIZE = 4.4;
+const HOLE_SIZE = 7;
+/** Einstein radius of the starfield lens, in world units (scaled by the hole's strength). */
+const HOLE_LENS_RADIUS = 0.5;
 
 function GravityWell() {
   const camera = useThree((state) => state.camera);
   const groupRef = useRef<THREE.Group>(null);
   const quadRef = useRef<THREE.Mesh>(null);
   const target = useMemo(() => new THREE.Vector3(), []);
+  const projected = useMemo(() => new THREE.Vector3(), []);
   const wasActive = useRef(false);
 
   const material = useMemo(
@@ -373,6 +369,15 @@ function GravityWell() {
     hole.strength = damp(hole.strength, active ? 1 : 0, active ? 7 : 3.5, dt);
     if (hole.strength < 0.002) hole.strength = 0;
     hole.world.copy(hole.local).applyQuaternion(SYSTEM_QUAT);
+
+    // Screen position + radius for the starfield lens.
+    projected.copy(hole.world).project(camera);
+    const dist = camera.position.distanceTo(hole.world);
+    const fovTan = Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2));
+    hole.ndc.x = projected.x;
+    hole.ndc.y = projected.y;
+    hole.ndc.e =
+      projected.z < 1 && hole.strength > 0 ? (HOLE_LENS_RADIUS * hole.strength) / (Math.max(dist, 1) * fovTan) : 0;
 
     if (
       hole.strength > 0.6 &&
@@ -754,7 +759,7 @@ function Probes() {
 /*  Sparks (flare plumes, probe burn-up) and the Sun flash                    */
 /* -------------------------------------------------------------------------- */
 
-const SPARK_COUNT = 240;
+const SPARK_COUNT = 600;
 const FLARE_GM = 2.6;
 
 function SparkLayer() {
@@ -830,13 +835,20 @@ function SparkLayer() {
       const origin = normal.clone().multiplyScalar(SUN_RADIUS * 1.02);
       emit(origin, 36, 1.3, 'flare', normal);
       flareListeners.forEach((listener) => listener(normal));
-      pool.flash = 1;
+      // Flashes stack up while the Sun is being spammed, instead of restarting.
+      pool.flash = Math.min(1.2, pool.flash + 0.7);
       pool.flashPos.copy(origin);
-      const shock = toyField.shock;
-      shock.active = true;
-      shock.radius = SUN_RADIUS;
-      shock.prev = SUN_RADIUS;
-      shock.alpha = 1;
+      // Every click launches its own shock front. A front that is already travelling is never reset:
+      // if every slot is busy the click still flares, it just doesn't add another wave.
+      // Fronts are also kept apart, so rapid clicking makes a train of distinct waves rather than one solid blur.
+      const crowded = toyField.shocks.some((s) => s.active && s.radius < SUN_RADIUS + 3.2);
+      const shock = crowded ? undefined : toyField.shocks.find((s) => !s.active);
+      if (shock) {
+        shock.active = true;
+        shock.radius = SUN_RADIUS;
+        shock.prev = SUN_RADIUS;
+        shock.alpha = 1;
+      }
       hud.unlock('flare');
     };
     return () => {
@@ -891,8 +903,8 @@ function SparkLayer() {
       flash.visible = pool.flash > 0;
       if (flash.visible) {
         flash.position.copy(pool.flashPos);
-        flash.scale.setScalar(2.6 + (1 - pool.flash) * 6.5);
-        (flash.material as THREE.SpriteMaterial).opacity = pool.flash * pool.flash * 0.9;
+        flash.scale.setScalar(8 - 4 * Math.min(pool.flash, 1));
+        (flash.material as THREE.SpriteMaterial).opacity = Math.min(pool.flash, 1) * Math.min(pool.flash, 1) * 0.55;
       }
     }
   });
@@ -931,10 +943,12 @@ function SparkLayer() {
 
 const flareListeners = new Set<(normal: THREE.Vector3) => void>();
 
-const LOOP_COUNT = 6;
+const LOOP_COUNT = 96;
+const LOOPS_PER_FLARE = 4;
 const LOOP_POINTS = 34;
 const LOOP_LIFE = 3;
-const CME_COUNT = 46;
+const CME_COUNT = 360;
+const CME_PER_FLARE = 24;
 
 interface FlareLoop {
   active: boolean;
@@ -980,6 +994,8 @@ function FlareLoops() {
       cmePos: new Float32Array(CME_COUNT * 3),
       cmeVel: new Float32Array(CME_COUNT * 3),
       cmeLife: new Float32Array(CME_COUNT),
+      loopHead: 0,
+      cmeHead: 0,
       p: new THREE.Vector3(),
       axis: new THREE.Vector3(),
       tmp: new THREE.Vector3(),
@@ -998,7 +1014,17 @@ function FlareLoops() {
   useEffect(() => {
     const onFlare = (normal: THREE.Vector3) => {
       const { loops, axis, tmp } = gfx;
-      for (const loop of loops) {
+      // New loops take the next free slots, so earlier flares keep playing while you keep clicking.
+      for (let n = 0; n < LOOPS_PER_FLARE; n++) {
+        let loop: FlareLoop | undefined;
+        for (let k = 0; k < LOOP_COUNT && !loop; k++) {
+          const candidate = loops[(gfx.loopHead + k) % LOOP_COUNT];
+          if (!candidate.active) {
+            loop = candidate;
+            gfx.loopHead = (gfx.loopHead + k + 1) % LOOP_COUNT;
+          }
+        }
+        if (!loop) break; // everything is already erupting
         loop.a
           .set(normal.x + (rand() - 0.5) * 0.7, normal.y + (rand() - 0.5) * 0.7, normal.z + (rand() - 0.5) * 0.7)
           .normalize();
@@ -1013,7 +1039,16 @@ function FlareLoops() {
         loop.active = true;
       }
       // Coronal mass ejection: a loose cloud thrown out along the flare's direction.
-      for (let i = 0; i < CME_COUNT; i++) {
+      for (let n = 0; n < CME_PER_FLARE; n++) {
+        let i = -1;
+        for (let k = 0; k < CME_COUNT && i < 0; k++) {
+          const candidate = (gfx.cmeHead + k) % CME_COUNT;
+          if (gfx.cmeLife[candidate] <= 0) {
+            i = candidate;
+            gfx.cmeHead = (candidate + 1) % CME_COUNT;
+          }
+        }
+        if (i < 0) break;
         tmp.set(normal.x + (rand() - 0.5) * 0.9, normal.y + (rand() - 0.5) * 0.9, normal.z + (rand() - 0.5) * 0.9).normalize();
         const speed = 1.4 + rand() * 2.2;
         gfx.cmePos[i * 3] = tmp.x * SUN_RADIUS * 1.08;
@@ -1170,8 +1205,7 @@ const SHOCK_VERTEX = /* glsl */ `
 `;
 
 const SHOCK_FRAGMENT = /* glsl */ `
-  uniform float uRadius;
-  uniform float uAlpha;
+  uniform vec2 uShock[${MAX_SHOCKS}]; // x = radius, y = alpha
   uniform float uSize;
   varying vec2 vUv;
 
@@ -1192,17 +1226,27 @@ const SHOCK_FRAGMENT = /* glsl */ `
     vec2 c = (vUv - 0.5) * uSize;
     float d = length(c);
     float ang = atan(c.y, c.x);
-    float width = 1.2 + uRadius * 0.08;
-    float x = (d - uRadius) / width;
+    float total = 0.0;
+    float hot = 0.0;
 
-    // A soft, uneven band of heated plasma rather than a hard ring, trailing a faint wake.
-    float lobes = 0.45 + 1.0 * noise(vec2(ang * 3.0 + 2.0, uRadius * 0.22));
-    float fine = 0.75 + 0.25 * noise(vec2(ang * 14.0, d * 0.9));
-    float front = exp(-x * x * 1.3);
-    float wake = exp(-pow((x + 2.1) / 1.5, 2.0));
-    float a = (front * 0.22 + wake * 0.06) * lobes * fine * uAlpha;
+    for (int i = 0; i < ${MAX_SHOCKS}; i++) {
+      float radius = uShock[i].x;
+      float alpha = uShock[i].y;
+      if (alpha <= 0.0) continue;
+      float width = 1.2 + radius * 0.08;
+      float x = (d - radius) / width;
+      // A soft, uneven band of heated plasma rather than a hard ring, trailing a faint wake.
+      float lobes = 0.45 + 1.0 * noise(vec2(ang * 3.0 + 2.0 + float(i) * 7.0, radius * 0.22));
+      float fine = 0.75 + 0.25 * noise(vec2(ang * 14.0 + float(i) * 3.0, d * 0.9));
+      float front = exp(-x * x * 1.3);
+      float wake = exp(-pow((x + 2.1) / 1.5, 2.0));
+      total += (front * 0.22 + wake * 0.06) * lobes * fine * alpha;
+      hot = max(hot, front * alpha);
+    }
+
+    float a = min(total, 0.45);
     if (a < 0.003) discard;
-    vec3 col = mix(vec3(1.0, 0.52, 0.24), vec3(1.0, 0.9, 0.74), front);
+    vec3 col = mix(vec3(1.0, 0.52, 0.24), vec3(1.0, 0.9, 0.74), hot);
     gl_FragColor = vec4(col, a);
   }
 `;
@@ -1212,7 +1256,10 @@ function Shockwave() {
   const material = useMemo(
     () =>
       new THREE.ShaderMaterial({
-        uniforms: { uRadius: { value: 0 }, uAlpha: { value: 0 }, uSize: { value: SHOCK_PLANE } },
+        uniforms: {
+          uShock: { value: Array.from({ length: MAX_SHOCKS }, () => new THREE.Vector2(0, 0)) },
+          uSize: { value: SHOCK_PLANE },
+        },
         vertexShader: SHOCK_VERTEX,
         fragmentShader: SHOCK_FRAGMENT,
         transparent: true,
@@ -1226,22 +1273,26 @@ function Shockwave() {
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, MAX_DT);
-    const shock = toyField.shock;
-    if (shock.active) {
-      shock.prev = shock.radius;
-      shock.radius += SHOCK_SPEED * dt;
-      shock.alpha = shock.radius < 22 ? 1 : clamp01(1 - (shock.radius - 22) / (SHOCK_MAX - 22));
-      if (shock.radius >= SHOCK_MAX) {
-        shock.active = false;
-        shock.alpha = 0;
+    let any = false;
+    const uniform = material.uniforms.uShock.value as THREE.Vector2[];
+    for (let i = 0; i < MAX_SHOCKS; i++) {
+      const shock = toyField.shocks[i];
+      if (shock.active) {
+        shock.prev = shock.radius;
+        shock.radius += SHOCK_SPEED * dt;
+        shock.alpha = shock.radius < 22 ? 1 : clamp01(1 - (shock.radius - 22) / (SHOCK_MAX - 22));
+        if (shock.radius >= SHOCK_MAX) {
+          shock.active = false;
+          shock.alpha = 0;
+        }
+        any = true;
       }
+      uniform[i].set(shock.radius, shock.active ? shock.alpha : 0);
     }
     const mesh = meshRef.current;
     if (!mesh) return;
     // Heavy visual only in High FX; the physical nudge still happens either way.
-    mesh.visible = shock.active && hud.get().settings.fx === 'high';
-    material.uniforms.uRadius.value = shock.radius;
-    material.uniforms.uAlpha.value = shock.alpha;
+    mesh.visible = any && hud.get().settings.fx === 'high';
   });
 
   return (

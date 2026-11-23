@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
@@ -251,30 +251,17 @@ export default function ToyHud({ drawerOpen }: { drawerOpen: boolean }) {
     if (window.innerWidth < 1024) setOpen(false);
   }, []);
 
-  // While a content panel is open the planet is framed right next to this card, so tuck it away
-  // and bring it back to how the visitor had it when the panel closes.
-  const openBeforeDrawer = useRef<boolean | null>(null);
-  useEffect(() => {
-    if (drawerOpen) {
-      setOpen((current) => {
-        openBeforeDrawer.current = current;
-        return false;
-      });
-    } else if (openBeforeDrawer.current !== null) {
-      setOpen(openBeforeDrawer.current);
-      openBeforeDrawer.current = null;
-    }
-  }, [drawerOpen]);
-
   const toggle = (next: Exclude<Section, null>) => setSection((current) => (current === next ? null : next));
+
+  // The info panel takes over the right side, so the sandbox steps out of the way until it is closed.
+  if (drawerOpen) return <Toasts />;
 
   return (
     <>
       <Toasts />
       <section
         aria-label="Sandbox controls"
-        className={`fixed right-3 top-28 z-50 w-56 rounded-lg border border-white/10 bg-zinc-950/60 text-[11px] backdrop-blur-md transition-[right] duration-300 lg:top-[4.5rem] lg:w-60 ${drawerOpen ? 'lg:right-[31.5rem]' : 'lg:right-4'
-          }`}
+        className="fixed right-3 top-28 z-50 w-56 rounded-lg border border-white/10 bg-zinc-950/60 text-[11px] backdrop-blur-md lg:right-4 lg:top-[4.5rem] lg:w-60"
       >
         <button
           type="button"
