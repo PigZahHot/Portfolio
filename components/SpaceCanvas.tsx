@@ -22,7 +22,7 @@ import {
   projects,
 } from '@/data/portfolioData';
 import type { CelestialNode, NodeSectionId, ProjectItem, SectionId } from '@/types/portfolio';
-import { PULL_MULT, hud, useHud } from '@/lib/hudStore';
+import { hud, useHud } from '@/lib/hudStore';
 import { SYSTEM_ROTATION, SYSTEM_TILT, toyField } from '@/lib/toyField';
 import type { StarData } from '@/lib/toyField';
 import SpaceToys from './SpaceToys';
@@ -226,7 +226,9 @@ function DeepNebulae() {
   );
 }
 
-const STAR_COUNT = 2800;
+/** Stars allocated; the density slider shows a fraction (or up to all) of them. */
+const STAR_COUNT = 5600;
+const STAR_BASE_COUNT = 2800;
 
 const STAR_VERTEX = /* glsl */ `
   uniform float uTime;
@@ -248,6 +250,7 @@ const STAR_VERTEX = /* glsl */ `
 `;
 
 const STAR_FRAGMENT = /* glsl */ `
+  uniform float uBrightness;
   varying vec3 vColor;
   varying float vAlpha;
 
@@ -258,7 +261,7 @@ const STAR_FRAGMENT = /* glsl */ `
     float halo = exp(-d * d * 3.2) * 0.35;
     float a = (core + halo) * vAlpha;
     if (a < 0.01) discard;
-    gl_FragColor = vec4(vColor * 1.35, min(a, 1.0));
+    gl_FragColor = vec4(vColor * 1.35 * uBrightness, min(a * uBrightness, 1.0));
   }
 `;
 
@@ -311,7 +314,7 @@ function Starfield({ paused, starsRef }: { paused: boolean; starsRef?: RefObject
     geometry.setAttribute('aTwinkle', new THREE.BufferAttribute(twinkles, 1));
 
     const material = new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 }, uPixelRatio: { value: 1 } },
+      uniforms: { uTime: { value: 0 }, uPixelRatio: { value: 1 }, uBrightness: { value: 1 } },
       vertexShader: STAR_VERTEX,
       fragmentShader: STAR_FRAGMENT,
       transparent: true,
@@ -324,7 +327,7 @@ function Starfield({ paused, starsRef }: { paused: boolean; starsRef?: RefObject
 
   useEffect(() => {
     if (!starsRef || !groupRef.current) return;
-    starsRef.current = { positions, sizes, group: groupRef.current };
+    starsRef.current = { positions, sizes, group: groupRef.current, count: STAR_BASE_COUNT };
     return () => {
       starsRef.current = null;
     };
@@ -350,6 +353,12 @@ function Starfield({ paused, starsRef }: { paused: boolean; starsRef?: RefObject
     }
     material.uniforms.uTime.value = timeRef.current;
     material.uniforms.uPixelRatio.value = state.gl.getPixelRatio();
+    const settings = hud.get().settings;
+    material.uniforms.uBrightness.value = settings.starBrightness;
+    // Density: show the first N of the (randomly ordered) stars.
+    const shown = Math.min(STAR_COUNT, Math.max(1, Math.round(STAR_BASE_COUNT * settings.starDensity)));
+    geometry.setDrawRange(0, shown);
+    if (starsRef?.current) starsRef.current.count = shown;
   });
 
   return (
@@ -630,10 +639,10 @@ const PLANET_STYLES: Record<NodeSectionId, PlanetStyle> = {
   },
   // Nauvis-style home world: olive land, shallow seas, clouds, and amber city lights on the night side.
   about: { map: 'home', tilt: 0.41, spin: 0.28, bump: 0, clouds: true, nightLights: true, debris: true, atmosphere: 0.3, atmosphereColor: '#7fb2e0' },
-  // Aquilo-style ammonia-ice world: pale crust, dark frozen seas, faint glowing fractures.
+  // Aquilo-style ice world: dark ocean, white ice sheets, cyan melt-water, bright atmosphere rim.
   contact: {
-    map: 'ice', tilt: 0.2, spin: 0.2, bump: 0, debris: true, atmosphere: 0.26, atmosphereColor: '#a8e6ff',
-    glow: { emissive: 'iceGlow', bump: 'iceBump', intensity: 1.0, bumpScale: 2.0 },
+    map: 'ice', tilt: 0.2, spin: 0.2, bump: 0, debris: true, atmosphere: 0.5, atmosphereColor: '#d4ecff',
+    glow: { emissive: 'iceGlow', bump: 'iceBump', intensity: 0.8, bumpScale: 1.6 },
   },
 };
 
@@ -753,23 +762,25 @@ function HitTarget({
 
 const MOON_RADIUS = 0.18;         // was 0.35 — smaller moons
 const MOON_BASE_RADIUS = 2.0;     // was 1.4 — further from planet so it doesn't crowd
-const MOON_RADIUS_STEP = 0.5;     // distance between orbit shells
+const MOON_RADIUS_STEP = 0.55;    // distance between orbits
 const MOON_TILTS = [0.25, -0.35, 0.15, -0.1];
 
 /**
- * Moons are packed into shells (shared orbits) instead of one orbit each, so the system stays compact
- * however many projects there are: shell 0 holds 3 moons, shell 1 holds 5, shell 2 holds 7, ...
- * (3 projects = 1 ring, 8 = 2 rings, 15 = 3 rings, 24 = 4 rings).
+ * Up to MOON_SOLO_MAX projects, every moon has its own orbit. Beyond that, moons are packed into shared
+ * rings so the system stays compact however many projects there are: ring 0 holds 3 moons, ring 1 holds 5,
+ * ring 2 holds 7, ... (8 projects = 2 rings, 15 = 3 rings, 24 = 4 rings).
  */
+const MOON_SOLO_MAX = 5;
 const shellCapacity = (shell: number) => 3 + 2 * shell;
 function moonLayout(index: number, total: number) {
+  if (total <= MOON_SOLO_MAX) return { shell: index, slot: 0, inShell: 1, solo: true };
   let shell = 0;
   let start = 0;
   while (index >= start + shellCapacity(shell)) {
     start += shellCapacity(shell);
     shell += 1;
   }
-  return { shell, slot: index - start, inShell: Math.min(shellCapacity(shell), total - start) };
+  return { shell, slot: index - start, inShell: Math.min(shellCapacity(shell), total - start), solo: false };
 }
 const moonShellCount = (total: number) => (total > 0 ? moonLayout(total - 1, total).shell + 1 : 0);
 /** Half-width of the logo as a fraction of the ball radius: 0.72 keeps the whole square inside the disc. */
@@ -945,10 +956,12 @@ function ProjectMoon({
     [],
   );
 
-  const { shell, slot, inShell } = moonLayout(index, total);
+  const { shell, slot, inShell, solo } = moonLayout(index, total);
   const radius = MOON_BASE_RADIUS + shell * MOON_RADIUS_STEP;
-  const speed = (0.9 / (1 + shell * 0.45)) * (shell % 2 === 0 ? 1 : -1);
-  const phase = (slot / Math.max(inShell, 1)) * Math.PI * 2 + shell * 0.8;
+  const speed = (0.9 / (1 + shell * 0.35)) * (shell % 2 === 0 ? 1 : -1);
+  const phase = solo
+    ? (index / Math.max(total, 1)) * Math.PI * 2
+    : (slot / Math.max(inShell, 1)) * Math.PI * 2 + shell * 0.8;
   const tilt = MOON_TILTS[shell % MOON_TILTS.length];
 
   const orbitGeometry = useMemo(() => {
@@ -991,7 +1004,7 @@ function ProjectMoon({
       spring.tmp.copy(hole.world).sub(worldPos);
       const d2 = spring.tmp.lengthSq();
       if (d2 < 64) {
-        spring.acc.addScaledVector(spring.tmp.normalize(), (9 * hole.strength * PULL_MULT[hud.get().settings.gravityPull]) / (d2 + 1));
+        spring.acc.addScaledVector(spring.tmp.normalize(), (9 * hole.strength * hud.get().settings.gravityPull) / (d2 + 1));
         if (hole.strength > 0.5) toyField.influencedAt = performance.now();
       }
     }

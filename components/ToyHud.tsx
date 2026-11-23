@@ -5,7 +5,8 @@ import type { ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
 import { hud, MISSIONS, useHud } from '@/lib/hudStore';
-import type { HudSettings, Level3 } from '@/lib/hudStore';
+import { SLIDER_RANGES } from '@/lib/hudStore';
+import type { HudSettings, SliderKey } from '@/lib/hudStore';
 
 const FOCUS_RING = 'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-300';
 const CHIP =
@@ -51,11 +52,45 @@ function Segmented<T extends string>({ label, value, options, onChange }: Segmen
   );
 }
 
-const LEVELS = [
-  { value: 'low', label: 'LOW' },
-  { value: 'normal', label: 'NORMAL' },
-  { value: 'high', label: 'HIGH' },
-] as const;
+/** Drag-to-set slider (native range input underneath, so keyboard and touch work). */
+function SliderRow({ label, setting }: { label: string; setting: SliderKey }) {
+  const { settings } = useHud();
+  const { min, max, step } = SLIDER_RANGES[setting];
+  const value = settings[setting];
+  const pct = ((value - min) / (max - min)) * 100;
+  const left = `calc(8px + (100% - 16px) * ${pct / 100})`;
+  return (
+    <div className="space-y-1">
+      <div className="flex items-baseline justify-between">
+        <span className="text-[9px] tracking-[0.2em] text-zinc-500">{label}</span>
+        <span className="text-[10px] tabular-nums text-amber-200">{Math.round(value * 100)}%</span>
+      </div>
+      <div className="relative h-5">
+        <div className="absolute inset-x-1 top-1/2 h-1 -translate-y-1/2 rounded-full bg-zinc-800" />
+        <div
+          className="absolute left-1 top-1/2 h-1 -translate-y-1/2 rounded-full bg-amber-400/60"
+          style={{ width: `calc((100% - 8px) * ${pct / 100})` }}
+        />
+        <input
+          type="range"
+          aria-label={label}
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(event) => hud.setSetting(setting, Number(event.target.value))}
+          onDoubleClick={() => hud.setSetting(setting, 1)}
+          className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-amber-200 bg-zinc-950 shadow-[0_0_6px_rgba(251,191,36,0.5)] peer-focus-visible:ring-1 peer-focus-visible:ring-zinc-300"
+          style={{ left }}
+        />
+      </div>
+    </div>
+  );
+}
 
 const ON_OFF = [
   { value: 'on', label: 'ON' },
@@ -116,19 +151,11 @@ function SettingsList() {
   return (
     <div className="space-y-2.5">
       <Segmented label="CONSTELLATION DRAWING" {...onOff('drawing')} />
-      <Segmented<Level3>
-        label="CONSTELLATION BRIGHTNESS"
-        value={settings.constellationGlow}
-        options={LEVELS}
-        onChange={(value) => hud.setSetting('constellationGlow', value)}
-      />
+      <SliderRow label="CONSTELLATION BRIGHTNESS" setting="constellationGlow" />
+      <SliderRow label="STAR BRIGHTNESS" setting="starBrightness" />
+      <SliderRow label="STAR DENSITY" setting="starDensity" />
       <Segmented label="GRAVITY WELL" {...onOff('gravity')} />
-      <Segmented<Level3>
-        label="GRAVITY STRENGTH"
-        value={settings.gravityPull}
-        options={LEVELS}
-        onChange={(value) => hud.setSetting('gravityPull', value)}
-      />
+      <SliderRow label="GRAVITY STRENGTH" setting="gravityPull" />
       <Segmented label="FLARES & PROBES" {...onOff('toys')} />
       <Segmented<HudSettings['motion']>
         label="ORBITAL MOTION"

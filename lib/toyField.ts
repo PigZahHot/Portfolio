@@ -56,4 +56,6 @@ export interface StarData {
   positions: Float32Array;
   sizes: Float32Array;
   group: THREE.Group;
+  /** How many stars are currently shown (the first `count` entries). */
+  count: number;
 }

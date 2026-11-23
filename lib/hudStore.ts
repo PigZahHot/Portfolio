@@ -18,17 +18,28 @@ export interface HudSettings {
   motion: 'live' | 'paused';
   fx: 'high' | 'low';
   toasts: boolean;
-  /** Brightness of the constellation lines. */
-  constellationGlow: Level3;
-  /** How hard the black hole pulls on dust, probes and moons. */
-  gravityPull: Level3;
+  /** Brightness of the constellation lines (multiplier, 1 = default). */
+  constellationGlow: number;
+  /** How hard the black hole pulls on dust, probes and moons (multiplier). */
+  gravityPull: number;
+  /** Brightness of the background stars (multiplier). */
+  starBrightness: number;
+  /** How many background stars there are (multiplier of the default count). */
+  starDensity: number;
 }
 
-export type Level3 = 'low' | 'normal' | 'high';
+export type SliderKey = 'constellationGlow' | 'gravityPull' | 'starBrightness' | 'starDensity';
 
-/** Multipliers behind the two three-step settings. */
-export const GLOW_MULT: Record<Level3, number> = { low: 0.45, normal: 1, high: 1.9 };
-export const PULL_MULT: Record<Level3, number> = { low: 0.5, normal: 1, high: 2.2 };
+/** Slider ranges; every slider's default is 1 (100%). */
+export const SLIDER_RANGES: Record<SliderKey, { min: number; max: number; step: number }> = {
+  constellationGlow: { min: 0.2, max: 2.5, step: 0.05 },
+  gravityPull: { min: 0.2, max: 3, step: 0.05 },
+  starBrightness: { min: 0.2, max: 2.5, step: 0.05 },
+  starDensity: { min: 0.1, max: 2, step: 0.05 },
+};
+const SLIDER_KEYS = Object.keys(SLIDER_RANGES) as SliderKey[];
+/** Earlier versions stored LOW / NORMAL / HIGH. */
+const LEGACY_LEVELS: Record<string, number> = { low: 0.5, normal: 1, high: 1.8 };
 
 export const DEFAULT_SETTINGS: HudSettings = {
   drawing: true,
@@ -37,8 +48,10 @@ export const DEFAULT_SETTINGS: HudSettings = {
   motion: 'live',
   fx: 'high',
   toasts: true,
-  constellationGlow: 'normal',
-  gravityPull: 'normal',
+  constellationGlow: 1,
+  gravityPull: 1,
+  starBrightness: 1,
+  starDensity: 1,
 };
 
 export const MISSIONS = [
@@ -172,9 +185,11 @@ export const hud = {
       }
       if (savedSettings.motion === 'live' || savedSettings.motion === 'paused') next.motion = savedSettings.motion;
       if (savedSettings.fx === 'high' || savedSettings.fx === 'low') next.fx = savedSettings.fx;
-      for (const key of ['constellationGlow', 'gravityPull'] as const) {
+      for (const key of SLIDER_KEYS) {
         const value = savedSettings[key];
-        if (value === 'low' || value === 'normal' || value === 'high') next[key] = value;
+        const { min, max } = SLIDER_RANGES[key];
+        if (typeof value === 'number' && Number.isFinite(value)) next[key] = Math.min(max, Math.max(min, value));
+        else if (typeof value === 'string' && value in LEGACY_LEVELS) next[key] = LEGACY_LEVELS[value];
       }
       overrides = next;
     }

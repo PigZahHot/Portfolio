@@ -5,7 +5,7 @@ import type { RefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 
-import { GLOW_MULT, PULL_MULT, hud } from '@/lib/hudStore';
+import { hud } from '@/lib/hudStore';
 import {
   MAX_SHOCKS,
   SUN_BURN_RADIUS,
@@ -117,6 +117,7 @@ function Constellation({ starsRef }: { starsRef: RefObject<StarData | null> }) {
       segments: [] as Segment[],
       stroke: null as null | { last: number; stars: Set<number> },
       candidates: null as null | Int32Array,
+      candidateCount: -1,
       p: new THREE.Vector3(),
       q: new THREE.Vector3(),
       dir: new THREE.Vector3(),
@@ -147,7 +148,7 @@ function Constellation({ starsRef }: { starsRef: RefObject<StarData | null> }) {
     const { segments, p, q } = gfx;
     const matrix = stars.group.matrixWorld;
     const settings = hud.get().settings;
-    const glow = GLOW_MULT[settings.constellationGlow];
+    const glow = settings.constellationGlow;
 
     const worldStar = (index: number, out: THREE.Vector3) =>
       out
@@ -158,10 +159,11 @@ function Constellation({ starsRef }: { starsRef: RefObject<StarData | null> }) {
     const input = toyField.draw;
     if (input.active && settings.drawing) {
       if (!gfx.stroke) gfx.stroke = { last: -1, stars: new Set() };
-      if (!gfx.candidates) {
+      if (!gfx.candidates || gfx.candidateCount !== stars.count) {
         const list: number[] = [];
-        for (let i = 0; i < stars.sizes.length; i++) if (stars.sizes[i] > 1.9) list.push(i);
+        for (let i = 0; i < stars.count; i++) if (stars.sizes[i] > 1.9) list.push(i);
         gfx.candidates = Int32Array.from(list);
+        gfx.candidateCount = stars.count;
       }
       stars.group.updateWorldMatrix(true, false);
 
@@ -497,7 +499,7 @@ function SpaceDust({ paused }: { paused: boolean }) {
     const live = !paused && settings.motion === 'live';
     const hole = toyField.hole;
     const holeOn = hole.strength > 0.02;
-    const pull = PULL_MULT[settings.gravityPull];
+    const pull = settings.gravityPull;
     const { ang, rad, yy, bright, alpha, ox, oz, ovx, ovz, tint } = dust.data;
     const position = dust.geometry.getAttribute('position') as THREE.BufferAttribute;
     const color = dust.geometry.getAttribute('aColor') as THREE.BufferAttribute;
@@ -557,6 +559,8 @@ const MAX_PROBES = 10;
 const TRAIL_POINTS = 36;
 const SUN_GM = 26;
 const PROBE_LIFE = 40;
+/** Extra Sun pull on a probe that a black hole has let go of. */
+const RELEASED_PULL = 2.4;
 
 interface Probe {
   alive: boolean;
@@ -567,6 +571,8 @@ interface Probe {
   vx: number;
   vz: number;
   trailTimer: number;
+  /** Has been pulled by a black hole: once released it is slowed so the Sun can take it back. */
+  touched: boolean;
   trail: number[]; // x,z pairs, oldest first
 }
 
@@ -584,6 +590,7 @@ function Probes() {
       vx: 0,
       vz: 0,
       trailTimer: 0,
+      touched: false,
       trail: [],
     }));
 
@@ -643,6 +650,7 @@ function Probes() {
       probe.vx = -uz * sign * vt - ux * vc * 0.25;
       probe.vz = ux * sign * vt - uz * vc * 0.25;
       probe.trailTimer = 0;
+      probe.touched = false;
       probe.trail = [tmp.x, tmp.z];
 
       tmp2.copy(tmp).applyQuaternion(SYSTEM_QUAT);
@@ -659,7 +667,7 @@ function Probes() {
     const settings = hud.get().settings;
     const hole = toyField.hole;
     const holeOn = hole.strength > 0.05;
-    const pull = PULL_MULT[settings.gravityPull];
+    const pull = settings.gravityPull;
     const trailPos = sim.trailGeometry.getAttribute('position') as THREE.BufferAttribute;
     const trailCol = sim.trailGeometry.getAttribute('color') as THREE.BufferAttribute;
     const headPos = sim.headGeometry.getAttribute('position') as THREE.BufferAttribute;
@@ -677,7 +685,7 @@ function Probes() {
         for (let n = 0; n < steps; n++) {
           const r2 = probe.x * probe.x + probe.z * probe.z;
           const r = Math.sqrt(r2);
-          const a = SUN_GM / (r2 + 0.05);
+          const a = (SUN_GM * (probe.touched && !holeOn ? RELEASED_PULL : 1)) / (r2 + 0.05);
           probe.vx += (-probe.x / r) * a * h;
           probe.vz += (-probe.z / r) * a * h;
 
@@ -691,10 +699,26 @@ function Probes() {
               probe.vx += dx * inv * g * h;
               probe.vz += dz * inv * g * h;
               if (g > 0.5) toyField.influencedAt = performance.now();
+              if (g > 0.3) probe.touched = true;
             }
           }
           probe.x += probe.vx * h;
           probe.z += probe.vz * h;
+        }
+
+        // After a black hole lets go, the probe keeps the speed it was flung with (no sudden braking). The Sun
+        // pulls on it harder from then on, so its path curves back smoothly, and only the speed beyond what the
+        // Sun can hold onto is bled off, slowly.
+        if (probe.touched && !holeOn) {
+          const rr = Math.hypot(probe.x, probe.z);
+          const speed = Math.hypot(probe.vx, probe.vz);
+          const vhold = Math.sqrt((2 * SUN_GM * RELEASED_PULL) / (rr + 0.2));
+          if (speed > vhold) {
+            const k = 1 - (1 - vhold / speed) * (1 - Math.exp(-0.35 * dt));
+            probe.vx *= k;
+            probe.vz *= k;
+          }
+          probe.age = Math.min(probe.age, PROBE_LIFE * 0.6);
         }
 
         const r = Math.hypot(probe.x, probe.z);
