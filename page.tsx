@@ -1,12 +1,14 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import ContentDrawer from '@/components/ContentDrawer';
 import HeaderOverlay from '@/components/HeaderOverlay';
 import TelemetryPanel from '@/components/TelemetryPanel';
+import ToyHud from '@/components/ToyHud';
 import { profile } from '@/data/portfolioData';
+import { hud, useHud } from '@/lib/hudStore';
 import type { SectionId } from '@/types/portfolio';
 
 // The WebGL scene is client-only: the static UI renders immediately and the canvas streams in after.
@@ -41,6 +43,19 @@ export default function HomePage() {
     getReducedMotionOnServer,
   );
   const paused = userPaused ?? prefersReducedMotion;
+
+  // Saved settings and missions load after mount so the server and first client render agree.
+  const { settings } = useHud();
+  useEffect(() => hud.hydrate(), []);
+  const orbitsFrozen = paused || settings.motion === 'paused';
+
+  // Mission progress: planets visited and project moons inspected.
+  useEffect(() => {
+    if (activeSection !== 'overview') hud.visitPlanet(activeSection);
+  }, [activeSection]);
+  useEffect(() => {
+    if (activeProject) hud.visitMoon(activeProject);
+  }, [activeProject]);
 
   // Simulation clock shared between the 3D scene (writer) and the telemetry panel (reader).
   const clockRef = useRef(0);
@@ -131,10 +146,12 @@ export default function HomePage() {
       <TelemetryPanel
         activeSection={activeSection}
         activeProject={activeProject}
-        paused={paused}
+        paused={orbitsFrozen}
         clockRef={clockRef}
         onReset={handleReset}
       />
+
+      <ToyHud drawerOpen={activeSection !== 'overview'} />
     </main>
   );
 }

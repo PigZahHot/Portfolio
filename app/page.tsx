@@ -1,13 +1,15 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import ContentDrawer from '@/components/ContentDrawer';
 import HeaderOverlay from '@/components/HeaderOverlay';
 import TelemetryPanel from '@/components/TelemetryPanel';
+import ToyHud from '@/components/ToyHud';
 import { profile } from '@/data/portfolioData';
-import type { NodeSectionId, SectionId } from '@/types/portfolio';
+import { hud, useHud } from '@/lib/hudStore';
+import type { SectionId } from '@/types/portfolio';
 
 // The WebGL scene is client-only: the static UI renders immediately and the canvas streams in after.
 const SpaceCanvas = dynamic(() => import('@/components/SpaceCanvas'), {
@@ -31,6 +33,7 @@ const MONO_STACK =
 
 export default function HomePage() {
   const [activeSection, setActiveSection] = useState<SectionId>('overview');
+  // Which project moon the camera is focused on (only meaningful while the Projects section is open).
   const [activeProject, setActiveProject] = useState<string | null>(null);
   // `null` = follow the OS "reduce motion" setting until the visitor toggles PAUSE FX.
   const [userPaused, setUserPaused] = useState<boolean | null>(null);
@@ -41,49 +44,53 @@ export default function HomePage() {
   );
   const paused = userPaused ?? prefersReducedMotion;
 
+  // Saved settings and missions load after mount so the server and first client render agree.
+  const { settings } = useHud();
+  useEffect(() => hud.hydrate(), []);
+  const orbitsFrozen = paused || settings.motion === 'paused';
+
+  // Mission progress: planets visited and project moons inspected.
+  useEffect(() => {
+    if (activeSection !== 'overview') hud.visitPlanet(activeSection);
+  }, [activeSection]);
+  useEffect(() => {
+    if (activeProject) hud.visitMoon(activeProject);
+  }, [activeProject]);
+
   // Simulation clock shared between the 3D scene (writer) and the telemetry panel (reader).
   const clockRef = useRef(0);
 
   const handleSelect = useCallback((section: SectionId) => {
     setActiveSection(section);
-    // Clear any focused moon when navigating to a new section
     setActiveProject(null);
   }, []);
-
-  const handleSelectSection = useCallback((section: NodeSectionId) => {
-    setActiveSection(section);
-    setActiveProject(null);
-  }, []);
-
-  const handleSelectProject = useCallback((id: string) => {
-    // If the projects section isn't active yet, activate it first
-    setActiveSection('projects');
-    setActiveProject(id);
-  }, []);
-
   const handleReset = useCallback(() => {
     setActiveSection('overview');
     setActiveProject(null);
   }, []);
-
+  const handleSelectProject = useCallback((id: string) => {
+    setActiveSection('projects');
+    setActiveProject(id);
+  }, []);
+  const handleClearProject = useCallback(() => setActiveProject(null), []);
   const handleTogglePaused = useCallback(() => setUserPaused(!paused), [paused]);
 
   return (
     <main
-      className="relative min-h-dvh w-full overflow-hidden bg-[#030712] text-slate-200"
+      className="relative min-h-dvh w-full overflow-hidden bg-[#040406] text-zinc-200"
       style={{ fontFamily: MONO_STACK }}
     >
       <h1 className="sr-only">
         {profile.name} - {profile.role}
       </h1>
 
-      {/* z-0: decorative WebGL scene */}
+      {/* z-0: WebGL scene. Planets and moons are clickable shortcuts; the HUD below is the primary navigation. */}
       <SpaceCanvas
         activeSection={activeSection}
+        activeProject={activeProject}
         paused={paused}
         clockRef={clockRef}
-        activeProject={activeProject}
-        onSelectSection={handleSelectSection}
+        onSelectSection={handleSelect}
         onSelectProject={handleSelectProject}
       />
 
@@ -98,28 +105,28 @@ export default function HomePage() {
       {activeSection === 'overview' && (
         <section
           aria-label="Introduction"
-          className="fixed inset-x-4 bottom-6 z-50 lg:inset-x-auto lg:bottom-auto lg:left-10 lg:top-32 lg:max-w-md"
+          className="pointer-events-none fixed inset-x-4 bottom-6 z-50 lg:inset-x-auto lg:bottom-auto lg:left-10 lg:top-32 lg:max-w-md"
         >
-          <p className="text-[10px] tracking-[0.3em] text-cyan-400/80">
+          <p className="text-[10px] tracking-[0.3em] text-zinc-400">
             {profile.callsign} // {profile.status}
           </p>
-          <p className="mt-2 text-3xl font-semibold tracking-tight text-slate-100 sm:text-4xl">
+          <p className="mt-2 text-3xl font-semibold tracking-tight text-zinc-100 sm:text-4xl">
             {profile.name}
           </p>
-          <p className="mt-1 text-sm tracking-[0.12em] text-cyan-200/90">{profile.role}</p>
-          <p className="mt-3 text-sm leading-relaxed text-slate-400">{profile.tagline}</p>
-          <div className="mt-5 flex flex-wrap gap-2">
+          <p className="mt-1 text-sm tracking-[0.12em] text-zinc-300">{profile.role}</p>
+          <p className="mt-3 text-sm leading-relaxed text-zinc-400">{profile.tagline}</p>
+          <div className="pointer-events-auto mt-5 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => handleSelect('projects')}
-              className="rounded border border-[#0891B2]/60 bg-[#0891B2]/20 px-4 py-2 text-[11px] tracking-[0.2em] text-cyan-100 transition-colors hover:bg-[#0891B2]/35 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400"
+              className="rounded border border-zinc-600/70 bg-zinc-800/70 px-4 py-2 text-[11px] tracking-[0.2em] text-zinc-200 transition-colors hover:bg-zinc-700/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-300"
             >
               VIEW PROJECTS
             </button>
             <button
               type="button"
               onClick={() => handleSelect('contact')}
-              className="rounded border border-white/10 px-4 py-2 text-[11px] tracking-[0.2em] text-slate-300 transition-colors hover:border-[#0891B2]/60 hover:text-cyan-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-400"
+              className="rounded border border-white/10 px-4 py-2 text-[11px] tracking-[0.2em] text-zinc-300 transition-colors hover:border-zinc-500/80 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-300"
             >
               OPEN CHANNEL
             </button>
@@ -133,16 +140,18 @@ export default function HomePage() {
         activeProject={activeProject}
         onClose={handleReset}
         onSelectProject={handleSelectProject}
-        onClearProject={() => setActiveProject(null)}
+        onClearProject={handleClearProject}
       />
 
       <TelemetryPanel
         activeSection={activeSection}
         activeProject={activeProject}
-        paused={paused}
+        paused={orbitsFrozen}
         clockRef={clockRef}
         onReset={handleReset}
       />
+
+      <ToyHud />
     </main>
   );
 }
