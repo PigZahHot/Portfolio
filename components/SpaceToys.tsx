@@ -5,7 +5,7 @@ import type { RefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 
-import { GLOW_MULT, PULL_MULT, hud } from '@/lib/hudStore';
+import { hud } from '@/lib/hudStore';
 import {
   MAX_SHOCKS,
   SUN_BURN_RADIUS,
@@ -117,6 +117,7 @@ function Constellation({ starsRef }: { starsRef: RefObject<StarData | null> }) {
       segments: [] as Segment[],
       stroke: null as null | { last: number; stars: Set<number> },
       candidates: null as null | Int32Array,
+      candidateCount: -1,
       p: new THREE.Vector3(),
       q: new THREE.Vector3(),
       dir: new THREE.Vector3(),
@@ -147,7 +148,7 @@ function Constellation({ starsRef }: { starsRef: RefObject<StarData | null> }) {
     const { segments, p, q } = gfx;
     const matrix = stars.group.matrixWorld;
     const settings = hud.get().settings;
-    const glow = GLOW_MULT[settings.constellationGlow];
+    const glow = settings.constellationGlow;
 
     const worldStar = (index: number, out: THREE.Vector3) =>
       out
@@ -158,10 +159,11 @@ function Constellation({ starsRef }: { starsRef: RefObject<StarData | null> }) {
     const input = toyField.draw;
     if (input.active && settings.drawing) {
       if (!gfx.stroke) gfx.stroke = { last: -1, stars: new Set() };
-      if (!gfx.candidates) {
+      if (!gfx.candidates || gfx.candidateCount !== stars.count) {
         const list: number[] = [];
-        for (let i = 0; i < stars.sizes.length; i++) if (stars.sizes[i] > 1.9) list.push(i);
+        for (let i = 0; i < stars.count; i++) if (stars.sizes[i] > 1.9) list.push(i);
         gfx.candidates = Int32Array.from(list);
+        gfx.candidateCount = stars.count;
       }
       stars.group.updateWorldMatrix(true, false);
 
@@ -290,45 +292,36 @@ const HOLE_VERTEX = /* glsl */ `
 `;
 
 /**
- * The black hole is a dim warp in space rather than an object: a soft pit that fades into the sky with
- * no edge and no rings, plus (in Starfield) a lens that pushes nearby stars outward.
+ * The black hole is just a darker spot in the sky: a very soft patch that dims whatever is behind it
+ * (stars, dust) and fades to nothing at its edge. No outline, no rings, no light.
  */
 const HOLE_FRAGMENT = /* glsl */ `
-  uniform float uTime;
   uniform float uStrength;
   varying vec2 vUv;
 
   void main() {
-    vec2 p = (vUv - 0.5) * 2.0;
-    float rad = length(p);
+    float rad = length((vUv - 0.5) * 2.0);
     if (rad > 1.0) discard;
-
-    // Smooth darkening with a long, edgeless falloff.
-    float pit = pow(smoothstep(0.62, 0.0, rad), 1.8) * 0.82;
-
-    float a = pit * uStrength;
+    float spot = pow(smoothstep(1.0, 0.0, rad), 2.4) * 0.78;
+    float a = spot * uStrength;
     if (a < 0.003) discard;
     gl_FragColor = vec4(0.0, 0.0, 0.0, a);
   }
 `;
 
-const HOLE_SIZE = 7;
-/** Einstein radius of the starfield lens, in world units (scaled by the hole's strength). */
-const HOLE_LENS_RADIUS = 0.5;
+const HOLE_SIZE = 8;
 
 function GravityWell() {
   const camera = useThree((state) => state.camera);
   const groupRef = useRef<THREE.Group>(null);
   const quadRef = useRef<THREE.Mesh>(null);
   const target = useMemo(() => new THREE.Vector3(), []);
-  const projected = useMemo(() => new THREE.Vector3(), []);
   const wasActive = useRef(false);
 
   const material = useMemo(
     () =>
       new THREE.ShaderMaterial({
         uniforms: {
-          uTime: { value: 0 },
           uStrength: { value: 0 },
         },
         vertexShader: HOLE_VERTEX,
@@ -370,15 +363,6 @@ function GravityWell() {
     if (hole.strength < 0.002) hole.strength = 0;
     hole.world.copy(hole.local).applyQuaternion(SYSTEM_QUAT);
 
-    // Screen position + radius for the starfield lens.
-    projected.copy(hole.world).project(camera);
-    const dist = camera.position.distanceTo(hole.world);
-    const fovTan = Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2));
-    hole.ndc.x = projected.x;
-    hole.ndc.y = projected.y;
-    hole.ndc.e =
-      projected.z < 1 && hole.strength > 0 ? (HOLE_LENS_RADIUS * hole.strength) / (Math.max(dist, 1) * fovTan) : 0;
-
     if (
       hole.strength > 0.6 &&
       (toyField.captured >= 5 || (hole.holdTime > 1 && performance.now() - toyField.influencedAt < 200))
@@ -398,7 +382,6 @@ function GravityWell() {
     // Billboard toward the camera (the parent group carries the system tilt, so undo it).
     quad.quaternion.copy(SYSTEM_QUAT_INV).multiply(camera.quaternion);
 
-    material.uniforms.uTime.value = state.clock.elapsedTime;
     material.uniforms.uStrength.value = hole.strength;
   });
 
@@ -415,7 +398,31 @@ function GravityWell() {
 /*  Space dust (pulled by the black hole)                                     */
 /* -------------------------------------------------------------------------- */
 
-const DUST_COUNT = 420;
+const DUST_COUNT = 900;
+
+const DUST_VERTEX = /* glsl */ `
+  uniform float uPixelRatio;
+  attribute float aSize;
+  attribute vec3 aColor;
+  varying vec3 vColor;
+  void main() {
+    vColor = aColor;
+    gl_PointSize = aSize * uPixelRatio;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+// A crisp little core with a soft halo, so grains read as tiny motes rather than blurry blobs.
+const DUST_FRAGMENT = /* glsl */ `
+  varying vec3 vColor;
+  void main() {
+    float d = length(gl_PointCoord - vec2(0.5)) * 2.0;
+    if (d > 1.0) discard;
+    float core = exp(-d * d * 10.0);
+    float halo = exp(-d * d * 2.6) * 0.22;
+    gl_FragColor = vec4(vColor * (core + halo), 1.0);
+  }
+`;
 
 function SpaceDust({ paused }: { paused: boolean }) {
   const sprite = getSprite();
@@ -432,12 +439,21 @@ function SpaceDust({ paused }: { paused: boolean }) {
       oz: new Float32Array(DUST_COUNT),
       ovx: new Float32Array(DUST_COUNT),
       ovz: new Float32Array(DUST_COUNT),
+      tint: new Float32Array(DUST_COUNT * 3),
+      size: new Float32Array(DUST_COUNT),
     };
     const respawn = (i: number, fresh: boolean) => {
       data.ang[i] = rand() * Math.PI * 2;
       data.rad[i] = 3.2 + Math.pow(rand(), 0.8) * 27;
       data.yy[i] = (rand() - 0.5) * (0.5 + data.rad[i] * 0.04);
-      data.bright[i] = 0.22 + rand() * 0.38;
+      const size = 1.6 + Math.pow(rand(), 2.4) * 5.4;
+      data.size[i] = size;
+      data.bright[i] = (0.35 + rand() * 0.5) * (1.15 - size / 9);
+      const pick = rand();   // pale amber / dusty rose / cool grey-blue
+      const t = pick < 0.5 ? [1, 0.78, 0.55] : pick < 0.78 ? [1, 0.66, 0.6] : [0.7, 0.8, 1];
+      data.tint[i * 3] = t[0];
+      data.tint[i * 3 + 1] = t[1];
+      data.tint[i * 3 + 2] = t[2];
       data.alpha[i] = fresh ? 1 : 0;
       data.ox[i] = data.oz[i] = data.ovx[i] = data.ovz[i] = 0;
     };
@@ -449,15 +465,30 @@ function SpaceDust({ paused }: { paused: boolean }) {
       new THREE.BufferAttribute(new Float32Array(DUST_COUNT * 3), 3).setUsage(THREE.DynamicDrawUsage),
     );
     geometry.setAttribute(
-      'color',
+      'aColor',
       new THREE.BufferAttribute(new Float32Array(DUST_COUNT * 3), 3).setUsage(THREE.DynamicDrawUsage),
     );
-    return { data, respawn, geometry };
+    geometry.setAttribute('aSize', new THREE.BufferAttribute(data.size, 1));
+    const material = new THREE.ShaderMaterial({
+      uniforms: { uPixelRatio: { value: 1 } },
+      vertexShader: DUST_VERTEX,
+      fragmentShader: DUST_FRAGMENT,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    return { data, respawn, geometry, material };
   }, []);
 
-  useEffect(() => () => dust.geometry.dispose(), [dust]);
+  useEffect(
+    () => () => {
+      dust.geometry.dispose();
+      dust.material.dispose();
+    },
+    [dust],
+  );
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const points = pointsRef.current;
     const settings = hud.get().settings;
     if (!points) return;
@@ -468,10 +499,11 @@ function SpaceDust({ paused }: { paused: boolean }) {
     const live = !paused && settings.motion === 'live';
     const hole = toyField.hole;
     const holeOn = hole.strength > 0.02;
-    const pull = PULL_MULT[settings.gravityPull];
-    const { ang, rad, yy, bright, alpha, ox, oz, ovx, ovz } = dust.data;
+    const pull = settings.gravityPull;
+    const { ang, rad, yy, bright, alpha, ox, oz, ovx, ovz, tint } = dust.data;
     const position = dust.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const color = dust.geometry.getAttribute('color') as THREE.BufferAttribute;
+    const color = dust.geometry.getAttribute('aColor') as THREE.BufferAttribute;
+    dust.material.uniforms.uPixelRatio.value = state.gl.getPixelRatio();
     const k = holeOn ? 0.18 : 1.4;
 
     for (let i = 0; i < DUST_COUNT; i++) {
@@ -508,25 +540,14 @@ function SpaceDust({ paused }: { paused: boolean }) {
       alpha[i] = Math.min(1, alpha[i] + dt * 0.8);
       position.setXYZ(i, bx + ox[i], yy[i], bz + oz[i]);
       const c = bright[i] * alpha[i];
-      color.setXYZ(i, c, c, c);
+      color.setXYZ(i, c * tint[i * 3], c * tint[i * 3 + 1], c * tint[i * 3 + 2]);
     }
     position.needsUpdate = true;
     color.needsUpdate = true;
   });
 
   return (
-    <points ref={pointsRef} geometry={dust.geometry} frustumCulled={false}>
-      <pointsMaterial
-        vertexColors
-        map={sprite}
-        size={2.6}
-        sizeAttenuation={false}
-        transparent
-        blending={THREE.AdditiveBlending}
-        depthWrite={false}
-        fog={false}
-      />
-    </points>
+    <points ref={pointsRef} geometry={dust.geometry} material={dust.material} frustumCulled={false} />
   );
 }
 
@@ -538,6 +559,8 @@ const MAX_PROBES = 10;
 const TRAIL_POINTS = 36;
 const SUN_GM = 26;
 const PROBE_LIFE = 40;
+/** Extra Sun pull on a probe that a black hole has let go of. */
+const RELEASED_PULL = 2.4;
 
 interface Probe {
   alive: boolean;
@@ -548,6 +571,8 @@ interface Probe {
   vx: number;
   vz: number;
   trailTimer: number;
+  /** Has been pulled by a black hole: once released it is slowed so the Sun can take it back. */
+  touched: boolean;
   trail: number[]; // x,z pairs, oldest first
 }
 
@@ -565,6 +590,7 @@ function Probes() {
       vx: 0,
       vz: 0,
       trailTimer: 0,
+      touched: false,
       trail: [],
     }));
 
@@ -624,6 +650,7 @@ function Probes() {
       probe.vx = -uz * sign * vt - ux * vc * 0.25;
       probe.vz = ux * sign * vt - uz * vc * 0.25;
       probe.trailTimer = 0;
+      probe.touched = false;
       probe.trail = [tmp.x, tmp.z];
 
       tmp2.copy(tmp).applyQuaternion(SYSTEM_QUAT);
@@ -640,7 +667,7 @@ function Probes() {
     const settings = hud.get().settings;
     const hole = toyField.hole;
     const holeOn = hole.strength > 0.05;
-    const pull = PULL_MULT[settings.gravityPull];
+    const pull = settings.gravityPull;
     const trailPos = sim.trailGeometry.getAttribute('position') as THREE.BufferAttribute;
     const trailCol = sim.trailGeometry.getAttribute('color') as THREE.BufferAttribute;
     const headPos = sim.headGeometry.getAttribute('position') as THREE.BufferAttribute;
@@ -658,7 +685,7 @@ function Probes() {
         for (let n = 0; n < steps; n++) {
           const r2 = probe.x * probe.x + probe.z * probe.z;
           const r = Math.sqrt(r2);
-          const a = SUN_GM / (r2 + 0.05);
+          const a = (SUN_GM * (probe.touched && !holeOn ? RELEASED_PULL : 1)) / (r2 + 0.05);
           probe.vx += (-probe.x / r) * a * h;
           probe.vz += (-probe.z / r) * a * h;
 
@@ -672,10 +699,26 @@ function Probes() {
               probe.vx += dx * inv * g * h;
               probe.vz += dz * inv * g * h;
               if (g > 0.5) toyField.influencedAt = performance.now();
+              if (g > 0.3) probe.touched = true;
             }
           }
           probe.x += probe.vx * h;
           probe.z += probe.vz * h;
+        }
+
+        // After a black hole lets go, the probe keeps the speed it was flung with (no sudden braking). The Sun
+        // pulls on it harder from then on, so its path curves back smoothly, and only the speed beyond what the
+        // Sun can hold onto is bled off, slowly.
+        if (probe.touched && !holeOn) {
+          const rr = Math.hypot(probe.x, probe.z);
+          const speed = Math.hypot(probe.vx, probe.vz);
+          const vhold = Math.sqrt((2 * SUN_GM * RELEASED_PULL) / (rr + 0.2));
+          if (speed > vhold) {
+            const k = 1 - (1 - vhold / speed) * (1 - Math.exp(-0.35 * dt));
+            probe.vx *= k;
+            probe.vz *= k;
+          }
+          probe.age = Math.min(probe.age, PROBE_LIFE * 0.6);
         }
 
         const r = Math.hypot(probe.x, probe.z);

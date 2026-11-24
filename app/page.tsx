@@ -151,7 +151,7 @@ export default function HomePage() {
         onReset={handleReset}
       />
 
-      <ToyHud />
+      <ToyHud drawerOpen={activeSection !== 'overview'} />
     </main>
   );
 }

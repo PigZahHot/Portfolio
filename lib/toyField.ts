@@ -33,8 +33,6 @@ export const toyField = {
     holdTime: 0,
     local: new THREE.Vector3(),
     world: new THREE.Vector3(),
-    /** Screen-space position (NDC) and lens radius (NDC, already scaled by strength), for the starfield warp. */
-    ndc: { x: 0, y: 0, e: 0 },
   },
   /** Shockwave fronts (radius in world units from the Sun). Several can be in flight at once. */
   shocks: Array.from({ length: MAX_SHOCKS }, () => ({ active: false, radius: 0, prev: 0, alpha: 0 })),
@@ -58,4 +56,6 @@ export interface StarData {
   positions: Float32Array;
   sizes: Float32Array;
   group: THREE.Group;
+  /** How many stars are currently shown (the first `count` entries). */
+  count: number;
 }
