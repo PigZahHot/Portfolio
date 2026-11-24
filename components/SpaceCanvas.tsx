@@ -1436,32 +1436,38 @@ function Planets({
 /*  Cursor trail - dense icy comet stream                                     */
 /* -------------------------------------------------------------------------- */
 
-const TRAIL_COUNT = 110;
+const TRAIL_COUNT = 180;
 const TRAIL_DEPTH = 14;
 
 const TRAIL_VERTEX = /* glsl */ `
   uniform float uPixelRatio;
   attribute float aLife;
   attribute float aSize;
+  attribute vec3 aTint;
   varying float vLife;
+  varying vec3 vTint;
 
   void main() {
     vLife = aLife;
+    vTint = aTint;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    gl_PointSize = aSize * uPixelRatio * (12.0 / max(-mv.z, 0.1)) * (0.2 + 0.8 * aLife);
+    gl_PointSize = aSize * uPixelRatio * (12.0 / max(-mv.z, 0.1)) * (0.6 + 0.4 * aLife);
     gl_Position = projectionMatrix * mv;
   }
 `;
-
+// Faint motes in the same warm/cool dust tones as the drifting dust: a small core with a soft halo.
 const TRAIL_FRAGMENT = /* glsl */ `
+  uniform float uBrightness;
   varying float vLife;
+  varying vec3 vTint;
 
   void main() {
-    float d = length(gl_PointCoord - vec2(0.5));
-    float a = smoothstep(0.5, 0.0, d) * vLife * vLife;
-    if (a < 0.005) discard;
-    vec3 cometColor = mix(vec3(0.63, 0.63, 0.67), vec3(0.89, 0.89, 0.91), vLife * 0.8);
-    gl_FragColor = vec4(cometColor, a * 0.95);
+    float d = length(gl_PointCoord - vec2(0.5)) * 2.0;
+    if (d > 1.0) discard;
+    float shape = exp(-d * d * 9.0) + exp(-d * d * 2.6) * 0.2;
+    float a = shape * vLife * 0.85 * uBrightness;
+    if (a < 0.004) discard;
+    gl_FragColor = vec4(vTint * a, 1.0);
   }
 `;
 
@@ -1476,11 +1482,18 @@ function CursorTrail({ pointerRef, paused }: PointerProps & { paused: boolean })
     geometry.setAttribute('aLife', new THREE.BufferAttribute(new Float32Array(TRAIL_COUNT), 1));
 
     const sizes = new Float32Array(TRAIL_COUNT);
-    for (let i = 0; i < TRAIL_COUNT; i++) sizes[i] = 12 + rand() * 10;
+    const tints = new Float32Array(TRAIL_COUNT * 3);
+    for (let i = 0; i < TRAIL_COUNT; i++) {
+      sizes[i] = 5 + Math.pow(rand(), 2) * 7;
+      const pick = rand();
+      const t = pick < 0.5 ? [1, 0.78, 0.55] : pick < 0.78 ? [1, 0.66, 0.6] : [0.7, 0.8, 1];
+      tints.set(t, i * 3);
+    }
     geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+    geometry.setAttribute('aTint', new THREE.BufferAttribute(tints, 3));
 
     const material = new THREE.ShaderMaterial({
-      uniforms: { uPixelRatio: { value: 1 } },
+      uniforms: { uPixelRatio: { value: 1 }, uBrightness: { value: 1 } },
       vertexShader: TRAIL_VERTEX,
       fragmentShader: TRAIL_FRAGMENT,
       transparent: true,
@@ -1495,6 +1508,8 @@ function CursorTrail({ pointerRef, paused }: PointerProps & { paused: boolean })
       lastY: 0,
       hasLast: false,
       tmp: new THREE.Vector3(),
+      right: new THREE.Vector3(),
+      up: new THREE.Vector3(),
     };
 
     return { geometry, material, sim };
@@ -1518,7 +1533,10 @@ function CursorTrail({ pointerRef, paused }: PointerProps & { paused: boolean })
     const velocities = sim.velocities;
     let dirty = false;
 
-    if (!paused && pointer.active) {
+    const brightness = hud.get().settings.trailBrightness;
+    material.uniforms.uBrightness.value = brightness;
+
+    if (!paused && pointer.active && brightness > 0.01) {
       const dx = pointer.x - sim.lastX;
       const dy = pointer.y - sim.lastY;
       if (!sim.hasLast || dx * dx + dy * dy > 0.000015) {
@@ -1530,18 +1548,31 @@ function CursorTrail({ pointerRef, paused }: PointerProps & { paused: boolean })
         sim.tmp.set(pointer.x, pointer.y, 0.5).unproject(camera);
         sim.tmp.sub(camera.position).normalize().multiplyScalar(TRAIL_DEPTH).add(camera.position);
 
-        // Emit a dense cluster per tick for a continuous comet wake
-        const spread = 0.12;
-        for (let n = 0; n < 3; n++) {
+        // The cursor sweeps through a haze of dust: a couple of motes per tick are knocked sideways
+        // (and dragged a little along the motion), then they drift and slow down.
+        const speed = Math.sqrt(dx * dx + dy * dy);
+        const push = Math.min(1, speed * 30) * 1.1;
+        const len = speed > 1e-6 ? 1 / speed : 0;
+        sim.right.setFromMatrixColumn(camera.matrixWorld, 0);
+        sim.up.setFromMatrixColumn(camera.matrixWorld, 1);
+        const mx = dx * len; // motion direction on screen
+        const my = dy * len;
+        const count = speed > 0.02 ? 3 : 2;
+        for (let n = 0; n < count; n++) {
           const i = sim.head;
           sim.head = (i + 1) % TRAIL_COUNT;
+          const spread = 0.35;
           positions[i * 3] = sim.tmp.x + (Math.random() - 0.5) * spread;
           positions[i * 3 + 1] = sim.tmp.y + (Math.random() - 0.5) * spread;
           positions[i * 3 + 2] = sim.tmp.z + (Math.random() - 0.5) * spread;
-          velocities[i * 3] = (Math.random() - 0.5) * 0.45;
-          velocities[i * 3 + 1] = (Math.random() - 0.5) * 0.45;
-          velocities[i * 3 + 2] = (Math.random() - 0.5) * 0.45;
-          life[i] = 1;
+          const side = (Math.random() - 0.5) * 2 * push;       // perpendicular to the motion
+          const along = push * 0.3 * Math.random();
+          const vx = -my * side + mx * along + (Math.random() - 0.5) * 0.12;
+          const vy = mx * side + my * along + (Math.random() - 0.5) * 0.12;
+          velocities[i * 3] = sim.right.x * vx + sim.up.x * vy;
+          velocities[i * 3 + 1] = sim.right.y * vx + sim.up.y * vy;
+          velocities[i * 3 + 2] = sim.right.z * vx + sim.up.z * vy + (Math.random() - 0.5) * 0.1;
+          life[i] = 0.85 + Math.random() * 0.15;
         }
         dirty = true;
       }
@@ -1549,7 +1580,11 @@ function CursorTrail({ pointerRef, paused }: PointerProps & { paused: boolean })
 
     for (let i = 0; i < TRAIL_COUNT; i++) {
       if (life[i] > 0) {
-        life[i] = Math.max(0, life[i] - dt * 1.35);
+        life[i] = Math.max(0, life[i] - dt * 0.6);
+        const drag = Math.exp(-1.5 * dt);
+        velocities[i * 3] *= drag;
+        velocities[i * 3 + 1] *= drag;
+        velocities[i * 3 + 2] *= drag;
         positions[i * 3] += velocities[i * 3] * dt;
         positions[i * 3 + 1] += velocities[i * 3 + 1] * dt;
         positions[i * 3 + 2] += velocities[i * 3 + 2] * dt;

@@ -154,6 +154,7 @@ function SettingsList() {
       <SliderRow label="CONSTELLATION BRIGHTNESS" setting="constellationGlow" />
       <SliderRow label="STAR BRIGHTNESS" setting="starBrightness" />
       <SliderRow label="STAR DENSITY" setting="starDensity" />
+      <SliderRow label="CURSOR TRAIL BRIGHTNESS" setting="trailBrightness" />
       <Segmented label="GRAVITY WELL" {...onOff('gravity')} />
       <SliderRow label="GRAVITY STRENGTH" setting="gravityPull" />
       <Segmented label="FLARES & PROBES" {...onOff('toys')} />
