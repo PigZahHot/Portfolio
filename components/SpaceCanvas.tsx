@@ -825,13 +825,108 @@ function useDecalGeometry() {
   return geometry;
 }
 
-function MoonBall({ decal }: { decal: THREE.Texture }) {
+/** A repeatable hue (0-1) for a project with no usable logo colour, so each moon still gets its own colour. */
+function hueFromText(text: string) {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  return ((hash >>> 0) % 360) / 360;
+}
+
+interface MoonTint {
+  h: number;
+  s: number;
+}
+
+/**
+ * The logo's dominant colour: pixels are bucketed by hue and weighted by how saturated, bright and opaque
+ * they are, so a navy-and-gold logo picks whichever of the two dominates and white/grey areas are ignored.
+ * Returns null for a colourless (grey/white/black) logo.
+ */
+function dominantTint(image: unknown): MoonTint | null {
+  try {
+    const source = image as CanvasImageSource & { width: number; height: number };
+    if (!source || !source.width || !source.height) return null;
+    const size = 48;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const g = canvas.getContext('2d', { willReadFrequently: true });
+    if (!g) return null;
+    g.drawImage(source, 0, 0, size, size);
+    const { data } = g.getImageData(0, 0, size, size);
+    const BINS = 24;
+    const weight = new Float32Array(BINS);
+    const satSum = new Float32Array(BINS);
+    for (let i = 0; i < data.length; i += 4) {
+      const a = data[i + 3] / 255;
+      if (a < 0.5) continue;
+      const r = data[i] / 255;
+      const gg = data[i + 1] / 255;
+      const b = data[i + 2] / 255;
+      const max = Math.max(r, gg, b);
+      const min = Math.min(r, gg, b);
+      const sat = max === 0 ? 0 : (max - min) / max;
+      if (sat < 0.25 || max < 0.2) continue;
+      let hue = 0;
+      const d = max - min;
+      if (max === r) hue = ((gg - b) / d + 6) % 6;
+      else if (max === gg) hue = (b - r) / d + 2;
+      else hue = (r - gg) / d + 4;
+      hue /= 6;
+      const bin = Math.min(BINS - 1, Math.floor(hue * BINS));
+      const w = sat * max * a;
+      weight[bin] += w;
+      satSum[bin] += sat * w;
+    }
+    let best = 0;
+    for (let i = 1; i < BINS; i++) if (weight[i] > weight[best]) best = i;
+    if (weight[best] < 4) return null;
+    return { h: (best + 0.5) / BINS, s: Math.min(1, satSum[best] / weight[best]) };
+  } catch {
+    return null; // e.g. a tainted canvas
+  }
+}
+
+const MOON_ROCK_URLS = ['/textures/2k_moon_albedo.jpg', '/textures/2k_moon_bump.jpg'];
+
+function MoonBall({ decal, tint, seed }: { decal: THREE.Texture; tint: MoonTint; seed: string }) {
   const decalGeometry = useDecalGeometry();
+  const [rockMap, rockBump] = useTexture(MOON_ROCK_URLS);
+  const rockRef = useRef<THREE.Mesh>(null);
+  useLayoutEffect(() => {
+    rockMap.colorSpace = THREE.SRGBColorSpace;
+    rockMap.anisotropy = 4;
+    rockMap.needsUpdate = true;
+  }, [rockMap]);
+  const colors = useMemo(() => {
+    // A muted wash of the logo colour over detailed rock, so the surface stays the star of the show.
+    const sat = 0.3 + 0.35 * tint.s;
+    return {
+      base: new THREE.Color().setHSL(tint.h, sat, 0.68),
+      glow: new THREE.Color().setHSL(tint.h, sat, 0.14),
+      halo: '#' + new THREE.Color().setHSL(tint.h, Math.min(1, sat + 0.2), 0.72).getHexString(),
+    };
+  }, [tint]);
+  // Each moon starts at its own angle and turns slowly, like a real body (the logo decal stays put).
+  const spin = useMemo(() => hueFromText(seed) * Math.PI * 2, [seed]);
+  useFrame((_, delta) => {
+    if (rockRef.current) rockRef.current.rotation.y += delta * 0.12;
+  });
   return (
     <>
-      <mesh>
-        <sphereGeometry args={[MOON_RADIUS, 48, 32]} />
-        <meshStandardMaterial color="#2b2b30" roughness={0.55} metalness={0.2} />
+      <mesh ref={rockRef} rotation={[0.3, spin, 0]}>
+        <sphereGeometry args={[MOON_RADIUS, 64, 48]} />
+        <meshStandardMaterial
+          map={rockMap}
+          bumpMap={rockBump}
+          bumpScale={2.2}
+          color={colors.base}
+          emissive={colors.glow}
+          emissiveMap={rockMap}
+          emissiveIntensity={0.6}
+          roughness={0.92}
+          metalness={0}
+        />
       </mesh>
       <mesh geometry={decalGeometry}>
         {/* Lit by the Sun, plus a little self-glow so the logo never goes black on the night side. */}
@@ -850,12 +945,12 @@ function MoonBall({ decal }: { decal: THREE.Texture }) {
           customProgramCacheKey={decalCacheKey}
         />
       </mesh>
-      <Atmosphere radius={MOON_RADIUS} scale={1.08} color="#e4e4e7" opacity={0.22} power={4} />
+      <Atmosphere radius={MOON_RADIUS} scale={1.08} color={colors.halo} opacity={0.3} power={4} />
     </>
   );
 }
 
-function LogoFace({ url }: { url: string }) {
+function LogoFace({ url, title }: { url: string; title: string }) {
   const texture = useTexture(url);
   const maxAnisotropy = useThree((state) => state.gl.capabilities.getMaxAnisotropy());
 
@@ -865,23 +960,29 @@ function LogoFace({ url }: { url: string }) {
     texture.needsUpdate = true;
   }, [texture, maxAnisotropy]);
 
-  return <MoonBall decal={texture} />;
+  const tint = useMemo(
+    () => dominantTint(texture.image) ?? { h: hueFromText(title), s: 0.55 },
+    [texture, title],
+  );
+
+  return <MoonBall decal={texture} tint={tint} seed={title} />;
 }
 
 /** Same ball with the project's initials, for a project that has no logo (or whose logo failed to load). */
 function InitialsFace({ title }: { title: string }) {
+  const tint = useMemo<MoonTint>(() => ({ h: hueFromText(title), s: 0.55 }), [title]);
   const texture = useMemo(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 512;
     canvas.height = 512;
     const g = canvas.getContext('2d');
     if (g) {
-      g.strokeStyle = '#a1a1aa';
+      g.strokeStyle = `hsl(${Math.round(tint.h * 360)} 55% 65%)`;
       g.lineWidth = 12;
       g.beginPath();
       g.arc(256, 256, 224, 0, Math.PI * 2);
       g.stroke();
-      g.fillStyle = '#e4e4e7';
+      g.fillStyle = `hsl(${Math.round(tint.h * 360)} 60% 90%)`;
       g.font = 'bold 184px ui-monospace, Menlo, Consolas, monospace';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
@@ -897,10 +998,10 @@ function InitialsFace({ title }: { title: string }) {
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 8;
     return t;
-  }, [title]);
+  }, [title, tint]);
 
   useEffect(() => () => texture.dispose(), [texture]);
-  return <MoonBall decal={texture} />;
+  return <MoonBall decal={texture} tint={tint} seed={title} />;
 }
 
 function MoonFace({ project }: { project: ProjectItem }) {
@@ -908,7 +1009,7 @@ function MoonFace({ project }: { project: ProjectItem }) {
   return (
     <SceneBoundary label={`${project.title} logo`} fallback={<InitialsFace title={project.title} />}>
       <Suspense fallback={null}>
-        <LogoFace url={project.logo} />
+        <LogoFace url={project.logo} title={project.title} />
       </Suspense>
     </SceneBoundary>
   );
