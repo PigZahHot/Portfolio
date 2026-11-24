@@ -39,8 +39,10 @@ export interface ProjectItem {
   description: string;
   stack: string[];
   metrics: ProjectMetric[];
-  liveUrl: string;
-  githubUrl: string;
+  /** Leave empty (or omit) to hide the LIVE DEMO button. */
+  liveUrl?: string;
+  /** Leave empty (or omit) to hide the GITHUB button. */
+  githubUrl?: string;
   /** Transparent PNG shown as this project's moon (falls back to an initials badge). */
   logo?: string;
 }
