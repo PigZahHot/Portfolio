@@ -100,33 +100,37 @@ export default function HomePage() {
         onSelect={handleSelect}
         paused={paused}
         onTogglePaused={handleTogglePaused}
+        activeProject={activeProject}
+        orbitsFrozen={orbitsFrozen}
+        clockRef={clockRef}
+        onReset={handleReset}
       />
 
       {activeSection === 'overview' && (
         <section
           aria-label="Introduction"
-          className="pointer-events-none fixed inset-x-4 bottom-6 z-50 lg:inset-x-auto lg:bottom-auto lg:left-10 lg:top-32 lg:max-w-md"
+          className="pointer-events-none fixed inset-x-4 bottom-6 z-50 lg:inset-x-auto lg:bottom-auto lg:left-10 lg:top-32 lg:max-w-md [@media(orientation:landscape)_and_(max-height:500px)]:inset-x-auto [@media(orientation:landscape)_and_(max-height:500px)]:bottom-auto [@media(orientation:landscape)_and_(max-height:500px)]:left-4 [@media(orientation:landscape)_and_(max-height:500px)]:top-24 [@media(orientation:landscape)_and_(max-height:500px)]:max-w-[21rem]"
         >
-          <p className="text-[10px] tracking-[0.3em] text-zinc-400">
+          <p className="text-[clamp(7px,2vw,9px)] tracking-[0.22em] text-zinc-400 lg:text-[10px]">
             {profile.callsign} // {profile.status}
           </p>
-          <p className="mt-2 text-3xl font-semibold tracking-tight text-zinc-100 sm:text-4xl">
+          <p className="mt-2 text-[clamp(1.05rem,min(5.4vw,4dvh),1.5rem)] font-semibold tracking-tight text-zinc-100 sm:text-4xl">
             {profile.name}
           </p>
-          <p className="mt-1 text-sm tracking-[0.12em] text-zinc-300">{profile.role}</p>
-          <p className="mt-3 text-sm leading-relaxed text-zinc-400">{profile.tagline}</p>
-          <div className="pointer-events-auto mt-5 flex flex-wrap gap-2">
+          <p className="mt-0.5 text-[clamp(9px,min(2.7vw,2dvh),12px)] tracking-[0.1em] text-zinc-300 lg:text-sm">{profile.role}</p>
+          <p className="mt-[clamp(4px,1dvh,8px)] text-[clamp(9px,min(2.7vw,2dvh),12px)] leading-snug text-zinc-400 lg:text-sm">{profile.tagline}</p>
+          <div className="pointer-events-auto mt-[clamp(8px,1.6dvh,14px)] flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => handleSelect('projects')}
-              className="rounded border border-zinc-600/70 bg-zinc-800/70 px-4 py-2 text-[11px] tracking-[0.2em] text-zinc-200 transition-colors hover:bg-zinc-700/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-300"
+              className="rounded border border-zinc-600/70 bg-zinc-800/70 px-[clamp(10px,3.4vw,16px)] py-[clamp(5px,1dvh,7px)] text-[clamp(8px,2.4vw,10px)] tracking-[0.2em] lg:text-[11px] text-zinc-200 transition-colors hover:bg-zinc-700/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-300"
             >
               VIEW PROJECTS
             </button>
             <button
               type="button"
               onClick={() => handleSelect('contact')}
-              className="rounded border border-white/10 px-4 py-2 text-[11px] tracking-[0.2em] text-zinc-300 transition-colors hover:border-zinc-500/80 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-300"
+              className="rounded border border-white/10 px-[clamp(10px,3.4vw,16px)] py-[clamp(5px,1dvh,7px)] text-[clamp(8px,2.4vw,10px)] tracking-[0.2em] lg:text-[11px] text-zinc-300 transition-colors hover:border-zinc-500/80 hover:text-zinc-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-300"
             >
               OPEN CHANNEL
             </button>

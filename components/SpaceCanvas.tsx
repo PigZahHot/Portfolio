@@ -1,5 +1,6 @@
 'use client';
 
+import { drawerSheet } from '@/lib/drawerSheet';
 import {
   Component,
   Suspense,
@@ -1609,6 +1610,10 @@ function CursorTrail({ pointerRef, paused }: PointerProps & { paused: boolean })
 const OVERVIEW_POSITION = new THREE.Vector3(0, 13, 29);
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const FOV = 45;
+/** Half the orbit span (world units) that must fit along the long screen axis in the portrait overview. */
+const ROLLED_HALF_EXTENT = 25;
+/** Roll of the portrait overview: a quarter turn plus a little, so the orbits lean top-left to bottom-right like desktop. */
+const ROLLED_ANGLE = Math.PI / 2 + 0.77;
 /** Width of the ContentDrawer on wide screens (30rem) plus its right margin, in px. */
 const DRAWER_WIDTH_PX = 496;
 /** Inspection distance for planets, tuned to show the full disc with breathing room. */
@@ -1643,6 +1648,8 @@ function CameraRig({
 }) {
   const camera = useThree((state) => state.camera);
   const size = useThree((state) => state.size);
+  /** 0 = upright, 1 = rolled a quarter turn (portrait overview), animated. */
+  const roll = useRef(0);
 
   const scratch = useMemo(
     () => ({
@@ -1668,8 +1675,21 @@ function CameraRig({
   useFrame((_, delta) => {
     const dt = Math.min(delta, MAX_DT);
     const aspect = size.width / Math.max(size.height, 1);
-    const wide = size.width >= 1024;
+    // Phones held sideways are short but wide: they get the same side-panel framing as desktop.
+    const landscapePhone = size.width > size.height && size.height <= 500;
+    const wide = size.width >= 1024 || landscapePhone;
+    const drawerPx = size.width >= 1024 ? DRAWER_WIDTH_PX : Math.min(352, size.width * 0.48);
     const fit = aspect < 1.4 ? Math.min(1.4 / aspect, 2.2) : 1;
+
+    // The system is wide, so on a tall phone screen the overview turns a quarter turn: the long axis of
+    // the orbits then runs down the screen instead of being squeezed across it.
+    const portrait = aspect < 0.85;
+    const wantRoll = portrait && activeSection === 'overview' ? 1 : 0;
+    roll.current += (wantRoll - roll.current) * (1 - Math.exp(-dt * 2.4));
+    const angle = roll.current * ROLLED_ANGLE;
+    camera.up.set(Math.sin(angle), Math.cos(angle), 0);
+    const vHalf = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+    const rolledFit = Math.max(1, ROLLED_HALF_EXTENT / (vHalf * OVERVIEW_POSITION.length()));
 
     const { desiredPos, desiredLook, nodePos, outward, sunDir, tangent, camDir, forward, right } = scratch;
     const node = activeSection === 'overview' ? null : nodesById[activeSection];
@@ -1735,14 +1755,14 @@ function CameraRig({
         right.crossVectors(forward, WORLD_UP).normalize();
         const halfHeight = Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * distance;
         if (wide) {
-          const drawerShare = Math.min(DRAWER_WIDTH_PX / size.width, 0.5);
+          const drawerShare = Math.min(drawerPx / size.width, 0.5);
           desiredLook.addScaledVector(right, halfHeight * aspect * drawerShare);
         } else {
-          desiredLook.y -= halfHeight * 0.5;
+          desiredLook.y -= halfHeight * drawerSheet.frac * 0.95;
         }
       }
     } else {
-      desiredPos.copy(OVERVIEW_POSITION).multiplyScalar(fit);
+      desiredPos.copy(OVERVIEW_POSITION).multiplyScalar(portrait ? rolledFit : fit);
       desiredLook.set(0, 0, 0);
     }
 
@@ -1753,7 +1773,11 @@ function CameraRig({
     } else {
       // Moon focus: snap position faster so the camera tracks the orbiting moon
       // without drifting; look lerps at the same faster rate so it stays centred.
-      const posSpeed = moonPositions.current[activeProject ?? ''] ? 4.5 : 2.4;
+      // Planet focus: ease in slowly, then tighten the follow rate as the
+      // camera arrives so a moving planet can't leave it behind.
+      const gap = camera.position.distanceTo(desiredPos);
+      const arrive = 1 - THREE.MathUtils.smoothstep(gap, 2, 12);
+      const posSpeed = moonPositions.current[activeProject ?? ''] ? 4.5 : node ? 2.4 + 6 * arrive : 2.4;
       camera.position.lerp(desiredPos, 1 - Math.exp(-dt * posSpeed));
       scratch.look.lerp(desiredLook, 1 - Math.exp(-dt * (posSpeed * 1.25)));
     }
