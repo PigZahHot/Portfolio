@@ -12,7 +12,7 @@ import {
 } from 'react';
 import type { ErrorInfo, ReactNode, RefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Html, PerformanceMonitor, useTexture } from '@react-three/drei';
+import { Html, PerformanceMonitor, useProgress, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 
 import {
@@ -41,6 +41,8 @@ export interface PointerState {
 }
 
 export interface SpaceCanvasProps {
+  /** Called once the textured scene has mounted and drawn its first frames. */
+  onReady?: () => void;
   activeSection: SectionId;
   /** Freezes orbital motion, twinkling, parallax and the cursor wake. */
   paused: boolean;
@@ -1388,6 +1390,43 @@ function OrbitNode({
   );
 }
 
+/**
+ * Mounted beside the textured bodies inside <Suspense>. Pre-compiles shaders, then waits until
+ * every loader is idle AND the frame rate has settled before reporting ready, so the loading
+ * screen covers the first-use hitches (shader compiles, texture uploads, logo loads).
+ */
+function ReadySignal({ onReady }: { onReady?: () => void }) {
+  const { gl, scene, camera } = useThree();
+  const state = useRef({ frames: 0, smooth: 0, fired: false, idleSince: 0 });
+
+  useEffect(() => {
+    try {
+      gl.compile(scene, camera);
+    } catch {
+      /* pre-warm is best effort */
+    }
+  }, [gl, scene, camera]);
+
+  useFrame((_, delta) => {
+    const st = state.current;
+    if (st.fired) return;
+    st.frames += 1;
+    st.smooth = st.frames === 1 ? delta : st.smooth * 0.85 + delta * 0.15;
+    const now = performance.now();
+    // Read the loader store directly: subscribing would set state while other components render.
+    const active = useProgress.getState().active;
+    if (active) st.idleSince = 0;
+    else if (st.idleSince === 0) st.idleSince = now;
+    const idle = st.idleSince !== 0 && now - st.idleSince > 400;
+    const smooth = st.frames >= 24 && (st.smooth < 0.045 || st.frames >= 90); // settled ~22fps+, or give up after ~90 frames
+    if (idle && smooth) {
+      st.fired = true;
+      onReady?.();
+    }
+  });
+  return null;
+}
+
 /** Everything that needs textures; mounted inside <Suspense> so the HUD never waits for it. */
 function Planets({
   activeSection,
@@ -1822,6 +1861,7 @@ export default function SpaceCanvas({
   activeProject,
   onSelectSection,
   onSelectProject,
+  onReady,
 }: SpaceCanvasProps) {
   const internalPointerRef = useRef<PointerState>({ x: 0, y: 0, active: false });
   /** How many planets/moons are under the pointer (orbits slow down while it is > 0). */
@@ -1882,6 +1922,7 @@ export default function SpaceCanvas({
                 onSelectSection={onSelectSection}
                 onSelectProject={onSelectProject}
               />
+              <ReadySignal onReady={onReady} />
             </Suspense>
           </SceneBoundary>
 
