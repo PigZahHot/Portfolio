@@ -26,9 +26,11 @@ export interface HudSettings {
   starBrightness: number;
   /** How many background stars there are (multiplier of the default count). */
   starDensity: number;
+  /** Brightness of the cursor's dust wake (0 hides it). */
+  trailBrightness: number;
 }
 
-export type SliderKey = 'constellationGlow' | 'gravityPull' | 'starBrightness' | 'starDensity';
+export type SliderKey = 'constellationGlow' | 'gravityPull' | 'starBrightness' | 'starDensity' | 'trailBrightness';
 
 /** Slider ranges; every slider's default is 1 (100%). */
 export const SLIDER_RANGES: Record<SliderKey, { min: number; max: number; step: number }> = {
@@ -36,6 +38,7 @@ export const SLIDER_RANGES: Record<SliderKey, { min: number; max: number; step: 
   gravityPull: { min: 0.2, max: 3, step: 0.05 },
   starBrightness: { min: 0.2, max: 2.5, step: 0.05 },
   starDensity: { min: 0.1, max: 2, step: 0.05 },
+  trailBrightness: { min: 0, max: 3, step: 0.05 },
 };
 const SLIDER_KEYS = Object.keys(SLIDER_RANGES) as SliderKey[];
 /** Earlier versions stored LOW / NORMAL / HIGH. */
@@ -52,6 +55,7 @@ export const DEFAULT_SETTINGS: HudSettings = {
   gravityPull: 1,
   starBrightness: 1,
   starDensity: 1,
+  trailBrightness: 1,
 };
 
 export const MISSIONS = [

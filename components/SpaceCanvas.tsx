@@ -825,13 +825,108 @@ function useDecalGeometry() {
   return geometry;
 }
 
-function MoonBall({ decal }: { decal: THREE.Texture }) {
+/** A repeatable hue (0-1) for a project with no usable logo colour, so each moon still gets its own colour. */
+function hueFromText(text: string) {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  return ((hash >>> 0) % 360) / 360;
+}
+
+interface MoonTint {
+  h: number;
+  s: number;
+}
+
+/**
+ * The logo's dominant colour: pixels are bucketed by hue and weighted by how saturated, bright and opaque
+ * they are, so a navy-and-gold logo picks whichever of the two dominates and white/grey areas are ignored.
+ * Returns null for a colourless (grey/white/black) logo.
+ */
+function dominantTint(image: unknown): MoonTint | null {
+  try {
+    const source = image as CanvasImageSource & { width: number; height: number };
+    if (!source || !source.width || !source.height) return null;
+    const size = 48;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const g = canvas.getContext('2d', { willReadFrequently: true });
+    if (!g) return null;
+    g.drawImage(source, 0, 0, size, size);
+    const { data } = g.getImageData(0, 0, size, size);
+    const BINS = 24;
+    const weight = new Float32Array(BINS);
+    const satSum = new Float32Array(BINS);
+    for (let i = 0; i < data.length; i += 4) {
+      const a = data[i + 3] / 255;
+      if (a < 0.5) continue;
+      const r = data[i] / 255;
+      const gg = data[i + 1] / 255;
+      const b = data[i + 2] / 255;
+      const max = Math.max(r, gg, b);
+      const min = Math.min(r, gg, b);
+      const sat = max === 0 ? 0 : (max - min) / max;
+      if (sat < 0.25 || max < 0.2) continue;
+      let hue = 0;
+      const d = max - min;
+      if (max === r) hue = ((gg - b) / d + 6) % 6;
+      else if (max === gg) hue = (b - r) / d + 2;
+      else hue = (r - gg) / d + 4;
+      hue /= 6;
+      const bin = Math.min(BINS - 1, Math.floor(hue * BINS));
+      const w = sat * max * a;
+      weight[bin] += w;
+      satSum[bin] += sat * w;
+    }
+    let best = 0;
+    for (let i = 1; i < BINS; i++) if (weight[i] > weight[best]) best = i;
+    if (weight[best] < 4) return null;
+    return { h: (best + 0.5) / BINS, s: Math.min(1, satSum[best] / weight[best]) };
+  } catch {
+    return null; // e.g. a tainted canvas
+  }
+}
+
+const MOON_ROCK_URLS = ['/textures/2k_moon_albedo.jpg', '/textures/2k_moon_bump.jpg'];
+
+function MoonBall({ decal, tint, seed }: { decal: THREE.Texture; tint: MoonTint; seed: string }) {
   const decalGeometry = useDecalGeometry();
+  const [rockMap, rockBump] = useTexture(MOON_ROCK_URLS);
+  const rockRef = useRef<THREE.Mesh>(null);
+  useLayoutEffect(() => {
+    rockMap.colorSpace = THREE.SRGBColorSpace;
+    rockMap.anisotropy = 4;
+    rockMap.needsUpdate = true;
+  }, [rockMap]);
+  const colors = useMemo(() => {
+    // A muted wash of the logo colour over detailed rock, so the surface stays the star of the show.
+    const sat = 0.3 + 0.35 * tint.s;
+    return {
+      base: new THREE.Color().setHSL(tint.h, sat, 0.68),
+      glow: new THREE.Color().setHSL(tint.h, sat, 0.14),
+      halo: '#' + new THREE.Color().setHSL(tint.h, Math.min(1, sat + 0.2), 0.72).getHexString(),
+    };
+  }, [tint]);
+  // Each moon starts at its own angle and turns slowly, like a real body (the logo decal stays put).
+  const spin = useMemo(() => hueFromText(seed) * Math.PI * 2, [seed]);
+  useFrame((_, delta) => {
+    if (rockRef.current) rockRef.current.rotation.y += delta * 0.12;
+  });
   return (
     <>
-      <mesh>
-        <sphereGeometry args={[MOON_RADIUS, 48, 32]} />
-        <meshStandardMaterial color="#2b2b30" roughness={0.55} metalness={0.2} />
+      <mesh ref={rockRef} rotation={[0.3, spin, 0]}>
+        <sphereGeometry args={[MOON_RADIUS, 64, 48]} />
+        <meshStandardMaterial
+          map={rockMap}
+          bumpMap={rockBump}
+          bumpScale={2.2}
+          color={colors.base}
+          emissive={colors.glow}
+          emissiveMap={rockMap}
+          emissiveIntensity={0.6}
+          roughness={0.92}
+          metalness={0}
+        />
       </mesh>
       <mesh geometry={decalGeometry}>
         {/* Lit by the Sun, plus a little self-glow so the logo never goes black on the night side. */}
@@ -850,12 +945,12 @@ function MoonBall({ decal }: { decal: THREE.Texture }) {
           customProgramCacheKey={decalCacheKey}
         />
       </mesh>
-      <Atmosphere radius={MOON_RADIUS} scale={1.08} color="#e4e4e7" opacity={0.22} power={4} />
+      <Atmosphere radius={MOON_RADIUS} scale={1.08} color={colors.halo} opacity={0.3} power={4} />
     </>
   );
 }
 
-function LogoFace({ url }: { url: string }) {
+function LogoFace({ url, title }: { url: string; title: string }) {
   const texture = useTexture(url);
   const maxAnisotropy = useThree((state) => state.gl.capabilities.getMaxAnisotropy());
 
@@ -865,23 +960,29 @@ function LogoFace({ url }: { url: string }) {
     texture.needsUpdate = true;
   }, [texture, maxAnisotropy]);
 
-  return <MoonBall decal={texture} />;
+  const tint = useMemo(
+    () => dominantTint(texture.image) ?? { h: hueFromText(title), s: 0.55 },
+    [texture, title],
+  );
+
+  return <MoonBall decal={texture} tint={tint} seed={title} />;
 }
 
 /** Same ball with the project's initials, for a project that has no logo (or whose logo failed to load). */
 function InitialsFace({ title }: { title: string }) {
+  const tint = useMemo<MoonTint>(() => ({ h: hueFromText(title), s: 0.55 }), [title]);
   const texture = useMemo(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 512;
     canvas.height = 512;
     const g = canvas.getContext('2d');
     if (g) {
-      g.strokeStyle = '#a1a1aa';
+      g.strokeStyle = `hsl(${Math.round(tint.h * 360)} 55% 65%)`;
       g.lineWidth = 12;
       g.beginPath();
       g.arc(256, 256, 224, 0, Math.PI * 2);
       g.stroke();
-      g.fillStyle = '#e4e4e7';
+      g.fillStyle = `hsl(${Math.round(tint.h * 360)} 60% 90%)`;
       g.font = 'bold 184px ui-monospace, Menlo, Consolas, monospace';
       g.textAlign = 'center';
       g.textBaseline = 'middle';
@@ -897,10 +998,10 @@ function InitialsFace({ title }: { title: string }) {
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 8;
     return t;
-  }, [title]);
+  }, [title, tint]);
 
   useEffect(() => () => texture.dispose(), [texture]);
-  return <MoonBall decal={texture} />;
+  return <MoonBall decal={texture} tint={tint} seed={title} />;
 }
 
 function MoonFace({ project }: { project: ProjectItem }) {
@@ -908,7 +1009,7 @@ function MoonFace({ project }: { project: ProjectItem }) {
   return (
     <SceneBoundary label={`${project.title} logo`} fallback={<InitialsFace title={project.title} />}>
       <Suspense fallback={null}>
-        <LogoFace url={project.logo} />
+        <LogoFace url={project.logo} title={project.title} />
       </Suspense>
     </SceneBoundary>
   );
@@ -1335,32 +1436,38 @@ function Planets({
 /*  Cursor trail - dense icy comet stream                                     */
 /* -------------------------------------------------------------------------- */
 
-const TRAIL_COUNT = 110;
+const TRAIL_COUNT = 180;
 const TRAIL_DEPTH = 14;
 
 const TRAIL_VERTEX = /* glsl */ `
   uniform float uPixelRatio;
   attribute float aLife;
   attribute float aSize;
+  attribute vec3 aTint;
   varying float vLife;
+  varying vec3 vTint;
 
   void main() {
     vLife = aLife;
+    vTint = aTint;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    gl_PointSize = aSize * uPixelRatio * (12.0 / max(-mv.z, 0.1)) * (0.2 + 0.8 * aLife);
+    gl_PointSize = aSize * uPixelRatio * (12.0 / max(-mv.z, 0.1)) * (0.6 + 0.4 * aLife);
     gl_Position = projectionMatrix * mv;
   }
 `;
-
+// Faint motes in the same warm/cool dust tones as the drifting dust: a small core with a soft halo.
 const TRAIL_FRAGMENT = /* glsl */ `
+  uniform float uBrightness;
   varying float vLife;
+  varying vec3 vTint;
 
   void main() {
-    float d = length(gl_PointCoord - vec2(0.5));
-    float a = smoothstep(0.5, 0.0, d) * vLife * vLife;
-    if (a < 0.005) discard;
-    vec3 cometColor = mix(vec3(0.63, 0.63, 0.67), vec3(0.89, 0.89, 0.91), vLife * 0.8);
-    gl_FragColor = vec4(cometColor, a * 0.95);
+    float d = length(gl_PointCoord - vec2(0.5)) * 2.0;
+    if (d > 1.0) discard;
+    float shape = exp(-d * d * 9.0) + exp(-d * d * 2.6) * 0.2;
+    float a = shape * vLife * 0.85 * uBrightness;
+    if (a < 0.004) discard;
+    gl_FragColor = vec4(vTint * a, 1.0);
   }
 `;
 
@@ -1375,11 +1482,18 @@ function CursorTrail({ pointerRef, paused }: PointerProps & { paused: boolean })
     geometry.setAttribute('aLife', new THREE.BufferAttribute(new Float32Array(TRAIL_COUNT), 1));
 
     const sizes = new Float32Array(TRAIL_COUNT);
-    for (let i = 0; i < TRAIL_COUNT; i++) sizes[i] = 12 + rand() * 10;
+    const tints = new Float32Array(TRAIL_COUNT * 3);
+    for (let i = 0; i < TRAIL_COUNT; i++) {
+      sizes[i] = 5 + Math.pow(rand(), 2) * 7;
+      const pick = rand();
+      const t = pick < 0.5 ? [1, 0.78, 0.55] : pick < 0.78 ? [1, 0.66, 0.6] : [0.7, 0.8, 1];
+      tints.set(t, i * 3);
+    }
     geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+    geometry.setAttribute('aTint', new THREE.BufferAttribute(tints, 3));
 
     const material = new THREE.ShaderMaterial({
-      uniforms: { uPixelRatio: { value: 1 } },
+      uniforms: { uPixelRatio: { value: 1 }, uBrightness: { value: 1 } },
       vertexShader: TRAIL_VERTEX,
       fragmentShader: TRAIL_FRAGMENT,
       transparent: true,
@@ -1394,6 +1508,8 @@ function CursorTrail({ pointerRef, paused }: PointerProps & { paused: boolean })
       lastY: 0,
       hasLast: false,
       tmp: new THREE.Vector3(),
+      right: new THREE.Vector3(),
+      up: new THREE.Vector3(),
     };
 
     return { geometry, material, sim };
@@ -1417,7 +1533,10 @@ function CursorTrail({ pointerRef, paused }: PointerProps & { paused: boolean })
     const velocities = sim.velocities;
     let dirty = false;
 
-    if (!paused && pointer.active) {
+    const brightness = hud.get().settings.trailBrightness;
+    material.uniforms.uBrightness.value = brightness;
+
+    if (!paused && pointer.active && brightness > 0.01) {
       const dx = pointer.x - sim.lastX;
       const dy = pointer.y - sim.lastY;
       if (!sim.hasLast || dx * dx + dy * dy > 0.000015) {
@@ -1429,18 +1548,31 @@ function CursorTrail({ pointerRef, paused }: PointerProps & { paused: boolean })
         sim.tmp.set(pointer.x, pointer.y, 0.5).unproject(camera);
         sim.tmp.sub(camera.position).normalize().multiplyScalar(TRAIL_DEPTH).add(camera.position);
 
-        // Emit a dense cluster per tick for a continuous comet wake
-        const spread = 0.12;
-        for (let n = 0; n < 3; n++) {
+        // The cursor sweeps through a haze of dust: a couple of motes per tick are knocked sideways
+        // (and dragged a little along the motion), then they drift and slow down.
+        const speed = Math.sqrt(dx * dx + dy * dy);
+        const push = Math.min(1, speed * 30) * 1.1;
+        const len = speed > 1e-6 ? 1 / speed : 0;
+        sim.right.setFromMatrixColumn(camera.matrixWorld, 0);
+        sim.up.setFromMatrixColumn(camera.matrixWorld, 1);
+        const mx = dx * len; // motion direction on screen
+        const my = dy * len;
+        const count = speed > 0.02 ? 3 : 2;
+        for (let n = 0; n < count; n++) {
           const i = sim.head;
           sim.head = (i + 1) % TRAIL_COUNT;
+          const spread = 0.35;
           positions[i * 3] = sim.tmp.x + (Math.random() - 0.5) * spread;
           positions[i * 3 + 1] = sim.tmp.y + (Math.random() - 0.5) * spread;
           positions[i * 3 + 2] = sim.tmp.z + (Math.random() - 0.5) * spread;
-          velocities[i * 3] = (Math.random() - 0.5) * 0.45;
-          velocities[i * 3 + 1] = (Math.random() - 0.5) * 0.45;
-          velocities[i * 3 + 2] = (Math.random() - 0.5) * 0.45;
-          life[i] = 1;
+          const side = (Math.random() - 0.5) * 2 * push;       // perpendicular to the motion
+          const along = push * 0.3 * Math.random();
+          const vx = -my * side + mx * along + (Math.random() - 0.5) * 0.12;
+          const vy = mx * side + my * along + (Math.random() - 0.5) * 0.12;
+          velocities[i * 3] = sim.right.x * vx + sim.up.x * vy;
+          velocities[i * 3 + 1] = sim.right.y * vx + sim.up.y * vy;
+          velocities[i * 3 + 2] = sim.right.z * vx + sim.up.z * vy + (Math.random() - 0.5) * 0.1;
+          life[i] = 0.85 + Math.random() * 0.15;
         }
         dirty = true;
       }
@@ -1448,7 +1580,11 @@ function CursorTrail({ pointerRef, paused }: PointerProps & { paused: boolean })
 
     for (let i = 0; i < TRAIL_COUNT; i++) {
       if (life[i] > 0) {
-        life[i] = Math.max(0, life[i] - dt * 1.35);
+        life[i] = Math.max(0, life[i] - dt * 0.6);
+        const drag = Math.exp(-1.5 * dt);
+        velocities[i * 3] *= drag;
+        velocities[i * 3 + 1] *= drag;
+        velocities[i * 3 + 2] *= drag;
         positions[i * 3] += velocities[i * 3] * dt;
         positions[i * 3 + 1] += velocities[i * 3 + 1] * dt;
         positions[i * 3 + 2] += velocities[i * 3 + 2] * dt;

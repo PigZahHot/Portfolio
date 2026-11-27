@@ -43,10 +43,12 @@ function ExternalLink({
   label,
   children,
 }: {
-  href: string;
+  href?: string;
   label: string;
   children: ReactNode;
 }) {
+  // No link, no button.
+  if (!href || !href.trim()) return null;
   return (
     <a
       href={href}
@@ -97,7 +99,14 @@ function ProjectCard({ project, index, selected, onFocus }: ProjectCardProps) {
         </div>
         {project.logo && (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={project.logo} alt="" className="h-11 w-11 shrink-0 object-contain" />
+          <img
+            src={project.logo}
+            alt=""
+            className="h-11 w-11 shrink-0 object-contain"
+            onError={(event) => {
+              event.currentTarget.style.display = 'none';
+            }}
+          />
         )}
       </div>
       <p className="mt-1 text-sm text-zinc-300">{project.tagline}</p>

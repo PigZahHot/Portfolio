@@ -12,11 +12,11 @@ import type {
 /* -------------------------------------------------------------------------- */
 
 export const profile = {
-  name: 'Carl Wayne Oliva',
+  name: 'Carl Wayne N. Oliva',
   callsign: 'COLIVA-01',
   role: 'Full-Stack Software Engineer',
   tagline:
-    'I build full-stack web applications, offline-first systems, and on-device computer vision pipelines.',
+    'I build full-stack web applications, database-backed platforms, and interactive user interfaces.',
   status: 'OPEN TO INTERNSHIP & DEV ROLES',
 } as const;
 
@@ -107,7 +107,7 @@ const rawNodes: RawNode[] = [
     inclination: 0.12,
     phase: 0.6,
     color: '#e4e4e7',
-    size: 0.78,   // was 0.46 — bigger planet
+    size: 0.78,
   },
   {
     id: 'skills',
@@ -119,7 +119,7 @@ const rawNodes: RawNode[] = [
     inclination: -0.16,
     phase: 2.4,
     color: '#d4d4d8',
-    size: 0.88,   // was 0.52
+    size: 0.88,
   },
   {
     id: 'about',
@@ -131,7 +131,7 @@ const rawNodes: RawNode[] = [
     inclination: 0.2,
     phase: 4.1,
     color: '#b4b4bb',
-    size: 0.72,   // was 0.36
+    size: 0.72,
   },
   {
     id: 'contact',
@@ -143,7 +143,7 @@ const rawNodes: RawNode[] = [
     inclination: -0.12,
     phase: 5.4,
     color: '#a1a1aa',
-    size: 0.65,   // was 0.32
+    size: 0.65,
   },
 ];
 
@@ -157,55 +157,115 @@ export const nodesById = Object.fromEntries(
 ) as Record<NodeSectionId, CelestialNode>;
 
 /* -------------------------------------------------------------------------- */
-/*  Projects                                                                  */
+/*  Projects (7 completed/active builds; items with `logo` orbit as 3D moons) */
 /* -------------------------------------------------------------------------- */
 
 export const projects: ProjectItem[] = [
   {
     id: 'bark',
-    title: 'BARK (Board Assessment Review Kit)',
+    title: 'NU BARK (Board Assessment & Review Kit)',
     tagline: 'Role-scoped mock board exam and academic resource platform.',
     description:
-      'A full-stack assessment portal built for National University Laguna featuring LaTeX math question authoring, approval workflows, and target-audience academic document sharing backed by Cloudflare R2.',
-    stack: ['Next.js', 'TypeScript', 'Tailwind CSS', 'PostgreSQL', 'Cloudflare R2'],
+      'Full-stack web platform for board exam question extraction, bulk approval workflows, mock exams, and student performance analytics with role-based dashboards for faculty, deans, and admins, real-time SSE upload alerts, Gemini-assisted imports, and Cloudflare R2 storage.',
+    stack: ['React', 'Node.js', 'Express', 'MongoDB Atlas', 'Cloudflare R2'],
     metrics: [
+      { label: 'Role', value: 'Lead Full-Stack' },
       { label: 'Storage', value: 'Cloudflare R2' },
-      { label: 'Editor', value: 'MathLive LaTeX' },
-      { label: 'Access', value: 'Role-Scoped' },
+      { label: 'Real-Time', value: 'SSE + Gemini AI' },
     ],
-    liveUrl: 'https://example.com/bark',
-    githubUrl: 'https://github.com/your-handle/bark',
+    liveUrl: 'https://nubark.board-exam.workers.dev/',
+    githubUrl: 'https://github.com/yanvil19/BARK',
     logo: '/textures/bulldog.png',
   },
   {
-    id: 'ddpds',
-    title: 'On-Device Dark Pattern Detection (DDPDS)',
-    tagline: 'Real-time mobile UI dark pattern detection running locally on Android.',
+    id: 'family-schedule',
+    title: 'FamilySchedule PWA',
+    tagline: 'Household shift-schedule rotation web app with offline PWA support.',
     description:
-      'Senior Computer Science thesis system trained on a custom 2,509-image, 10-class UI element benchmark (Dataset V6) and profiled for low-latency, privacy-preserving on-device inference.',
-    stack: ['Python', 'Computer Vision', 'Android', 'ADB Profiling'],
+      'Full-stack production web application featuring a custom algorithmic shift-schedule rotation engine, passphrase-based authentication, and Progressive Web App (PWA) offline caching backed by Supabase.',
+    stack: ['Next.js', 'TypeScript', 'Tailwind CSS', 'Supabase (PostgreSQL)', 'PWA'],
     metrics: [
-      { label: 'Dataset', value: '2,509 imgs' },
-      { label: 'Classes', value: '10 UI types' },
-      { label: 'Inference', value: 'On-Device' },
+      { label: 'Mode', value: 'Offline-Ready PWA' },
+      { label: 'Engine', value: 'Shift Rotation' },
+      { label: 'Database', value: 'Supabase' },
     ],
-    liveUrl: 'https://example.com/ddpds',
-    githubUrl: 'https://github.com/your-handle/ddpds',
+    githubUrl: 'https://github.com/PigZahHot/FamilySchedule',
+    logo: '/textures/familyschedule.png',
   },
   {
-    id: 'family-schedule',
-    title: 'Family Schedule PWA',
-    tagline: 'Offline-first household rotation scheduler with automated persistence.',
+    id: 'cal-e',
+    title: 'CAL-E: Municipal Information Chatbot',
+    tagline: 'Civic information assistant covering 12 Calamba City service categories.',
     description:
-      'A progressive web app calculating dynamic chore and schedule rotations with a Next.js interface, offline caching, and automated GitHub Actions cron workflows synced to Supabase.',
-    stack: ['Next.js', 'React', 'Supabase', 'PWA', 'GitHub Actions'],
+      'Municipal information assistant engineered with Python, Flask, ChromaDB vector search, and Google Gemini Embeddings to deliver grounded local government service answers.',
+    stack: ['Python', 'Flask', 'ChromaDB', 'Google Gemini Embeddings'],
     metrics: [
-      { label: 'Mode', value: 'Offline-First' },
-      { label: 'Sync', value: 'Cron + Supabase' },
-      { label: 'Install', value: 'Full PWA' },
+      { label: 'Scope', value: '12 Categories' },
+      { label: 'Vector DB', value: 'ChromaDB' },
+      { label: 'Embeddings', value: 'Gemini AI' },
     ],
-    liveUrl: 'https://example.com/family-schedule',
-    githubUrl: 'https://github.com/your-handle/family-schedule',
+    githubUrl: 'https://github.com/justhMae/CAL-E_RAG-chatbot',
+    logo: '/textures/cal-e.png',
+  },
+  {
+    id: 'academic-scheduler',
+    title: 'Automated Academic Scheduling System',
+    tagline: 'Constraint-based timetable engine for conflict-free course allocation.',
+    description:
+      'Deterministic Java scheduling engine processing institutional curricula, room capacities, and multi-tier program priorities (IT, IS, CS) with partner-day course splitting (Mon-Thu, Tue-Fri, Wed-Sat) and room/section collision tracking.',
+    stack: ['Java', 'Constraint Logic', 'Algorithms'],
+    metrics: [
+      { label: 'Programs', value: 'IT / IS / CS' },
+      { label: 'Logic', value: 'Deterministic' },
+      { label: 'Collisions', value: 'Zero-Conflict' },
+    ],
+    githubUrl: 'https://github.com/yanvil19/Scheduling-Website',
+    logo: '/textures/sigmascheds.png',
+  },
+  {
+    id: 'campus-parking',
+    title: 'Campus Parking Management System',
+    tagline: 'Real-time slot tracking and digital ticketing to prevent double-booking.',
+    description:
+      'Dynamic web-based campus parking system featuring live slot availability, digital ticketing, and automated slot-assignment logic to streamline campus entry and eliminate double-booking.',
+    stack: ['PHP', 'MySQL', 'JavaScript', 'HTML/CSS'],
+    metrics: [
+      { label: 'Tracking', value: 'Real-Time Slots' },
+      { label: 'Database', value: 'MySQL' },
+      { label: 'Feature', value: 'Digital Ticketing' },
+    ],
+    githubUrl: 'https://github.com/NeilVB/parking-management-system',
+    logo: '/textures/parking.png',
+  },
+  {
+    id: 'siklab',
+    title: "Siklab: Bagani's Quest",
+    tagline: 'IPOPHL-copyrighted 2D action-RPG with custom state and combat systems.',
+    description:
+      'Co-authored and architected core game logic, state management, and event-handling systems for an original 2D action-RPG, earning an Outstanding curricular rating and official source code copyright registration (NLP/IPOPHL Cert. No. 2025-03504-N).',
+    stack: ['Game Logic', 'State Machines', 'Scratch'],
+    metrics: [
+      { label: 'Copyright', value: 'IPOPHL Registered' },
+      { label: 'Rating', value: 'Outstanding' },
+      { label: 'Role', value: 'Lead Programmer' },
+    ],
+    liveUrl: 'https://scratch.mit.edu/projects/1123937736/',
+    logo: '/textures/siklab.png',
+  },
+  {
+    id: 'wrong-turn',
+    title: 'Wrong Turn (2D Top-Down Survival)',
+    tagline: 'Arcade wave-based survival shooter with progressive power-up mechanics.',
+    description:
+      'Designed and developed a top-down survival shooter featuring progressive enemy wave spawning, collision detection, and dynamic power-up systems including rapid-fire upgrades, explosive ammunition, and defensive boosts.',
+    stack: ['Event-Driven Logic', 'Collision Detection', 'Scratch'],
+    metrics: [
+      { label: 'Genre', value: 'Top-Down Survival' },
+      { label: 'Systems', value: 'Waves + Power-Ups' },
+      { label: 'Role', value: 'Developer' },
+    ],
+    liveUrl: 'https://scratch.mit.edu/projects/1130035216/',
+    logo: '/textures/wrongturn.png',
   },
 ];
 
@@ -216,19 +276,19 @@ export const projects: ProjectItem[] = [
 export const techStack: TechCategory[] = [
   {
     name: 'LANGUAGES',
-    items: ['TypeScript', 'JavaScript', 'Python', 'SQL'],
+    items: ['Python', 'Java', 'JavaScript', 'TypeScript', 'SQL', 'PHP'],
   },
   {
-    name: 'FRONTEND',
-    items: ['React', 'Next.js (App Router)', 'Three.js / R3F', 'Tailwind CSS', 'PWA'],
+    name: 'FRONTEND & MOBILE',
+    items: ['React', 'Next.js', 'React Native', 'Three.js / R3F', 'Tailwind CSS'],
   },
   {
-    name: 'BACKEND & DATA',
-    items: ['Node.js', 'Express', 'PostgreSQL', 'Supabase', 'MongoDB'],
+    name: 'BACKEND & DATABASES',
+    items: ['Node.js', 'Express', 'Flask', 'PostgreSQL (Supabase)', 'MongoDB Atlas', 'MySQL'],
   },
   {
     name: 'CLOUD & TOOLS',
-    items: ['Cloudflare R2', 'GitHub Actions', 'ADB / Profiling', 'Linux / Bash'],
+    items: ['Cloudflare R2', 'Vercel', 'ChromaDB / Gemini API', 'Git / GitHub', 'REST APIs'],
   },
 ];
 
@@ -238,14 +298,14 @@ export const techStack: TechCategory[] = [
 
 export const about = {
   summary: [
-    'I am a 4th-year Computer Science student at National University Laguna specializing in full-stack web and mobile development, database architecture, and on-device computer vision.',
-    'I prefer self-contained, privacy-focused systems—from offline-first progressive web apps to locally profiled Android inference pipelines—backed by empirical metrics.',
+    "I am a 4th-year BS Computer Science student (Consistent Dean's Lister) at National University Laguna specializing in full-stack web engineering, database architecture, and backend API design.",
+    'From building role-scoped platforms like NU BARK and civic assistants like CAL-E to designing conflict-free scheduling engines in Java, I focus on practical, well-tested software.',
   ],
   facts: [
     { label: 'ROLE', value: profile.role },
     { label: 'BASE', value: 'Calamba, Laguna, PH' },
-    { label: 'EDUCATION', value: 'BSCS — NU Laguna' },
-    { label: 'FOCUS', value: 'Full-Stack, Offline-First, CV' },
+    { label: 'EDUCATION', value: 'BSCS — NU Laguna (2027)' },
+    { label: 'ACHIEVEMENT', value: '1st Place — NU UCTF Qualifier' },
   ],
 } as const;
 
@@ -256,17 +316,17 @@ export const about = {
 export const contactLinks: ContactLink[] = [
   {
     label: 'EMAIL',
-    value: 'your.email@example.com',
-    href: 'mailto:your.email@example.com',
+    value: 'coliva358@gmail.com',
+    href: 'mailto:coliva358@gmail.com',
   },
   {
     label: 'GITHUB',
-    value: 'github.com/your-handle',
-    href: 'https://github.com/your-handle',
+    value: 'github.com/PigZahHot',
+    href: 'https://github.com/PigZahHot',
   },
   {
     label: 'LINKEDIN',
-    value: 'linkedin.com/in/your-handle',
-    href: 'https://www.linkedin.com/in/your-handle',
+    value: 'linkedin.com/in/carl-wayne-oliva',
+    href: 'https://www.linkedin.com/in/carl-wayne-oliva',
   },
 ];
