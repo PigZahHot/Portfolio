@@ -1689,6 +1689,7 @@ function CameraRig({
   const size = useThree((state) => state.size);
   /** 0 = upright, 1 = rolled a quarter turn (portrait overview), animated. */
   const roll = useRef(0);
+  const rollTarget = useRef<number | null>(null);
 
   const scratch = useMemo(
     () => ({
@@ -1724,6 +1725,9 @@ function CameraRig({
     // the orbits then runs down the screen instead of being squeezed across it.
     const portrait = aspect < 0.85;
     const wantRoll = portrait && activeSection === 'overview' ? 1 : 0;
+    // First frame: start already rolled (no spin on load). After that it eases with the camera.
+    if (rollTarget.current === null) roll.current = wantRoll;
+    rollTarget.current = wantRoll;
     roll.current += (wantRoll - roll.current) * (1 - Math.exp(-dt * 2.4));
     const angle = roll.current * ROLLED_ANGLE;
     camera.up.set(Math.sin(angle), Math.cos(angle), 0);
@@ -1803,6 +1807,11 @@ function CameraRig({
     } else {
       desiredPos.copy(OVERVIEW_POSITION).multiplyScalar(portrait ? rolledFit : fit);
       desiredLook.set(0, 0, 0);
+      if (landscapePhone) {
+        // Intro text sits on the left of a short landscape screen: push the system to the right of it.
+        const halfWidth = Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * desiredPos.length() * aspect;
+        desiredLook.x = -halfWidth * 0.3;
+      }
     }
 
     if (!scratch.ready) {
