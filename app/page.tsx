@@ -120,7 +120,7 @@ export default function HomePage() {
           <p className="text-[clamp(7px,2vw,9px)] tracking-[0.22em] text-zinc-400 lg:text-[10px]">
             {profile.callsign} // {profile.status}
           </p>
-          <p className="mt-2 text-[clamp(1.05rem,min(5.4vw,4dvh),1.5rem)] font-semibold tracking-tight text-zinc-100 sm:text-4xl">
+          <p className="mt-2 text-[clamp(1.05rem,min(5.4vw,4dvh),1.5rem)] font-semibold tracking-tight text-zinc-100 lg:text-4xl">
             {profile.name}
           </p>
           <p className="mt-0.5 text-[clamp(9px,min(2.7vw,2dvh),12px)] tracking-[0.1em] text-zinc-300 lg:text-sm">{profile.role}</p>
