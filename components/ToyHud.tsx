@@ -40,7 +40,7 @@ function Segmented<T extends string>({ label, value, options, onChange }: Segmen
               type="button"
               aria-pressed={on}
               onClick={() => onChange(option.value)}
-              className={`px-2 py-1 text-[10px] tracking-[0.14em] transition-colors ${FOCUS_RING} ${on ? 'bg-amber-400/10 text-amber-200' : 'text-zinc-500 hover:text-zinc-200'
+              className={`px-2 py-1 text-[10px] tracking-[0.14em] [@media(pointer:coarse)]:py-2.5 transition-colors ${FOCUS_RING} ${on ? 'bg-amber-400/10 text-amber-200' : 'text-zinc-500 hover:text-zinc-200'
                 }`}
             >
               {option.label}
@@ -269,19 +269,86 @@ function AccordionRow({
 
 type Section = 'missions' | 'settings' | null;
 
-export default function ToyHud({ drawerOpen }: { drawerOpen: boolean }) {
+/** Drag mode, clear sky, missions and settings. Used by the desktop card and by the phone menu. */
+export function SandboxContent({ idPrefix }: { idPrefix: string }) {
   const { mode, unlocked, settings } = useHud();
-  const [open, setOpen] = useState(true);
   const [section, setSection] = useState<Section>(null);
-
-  // Start collapsed on phones, where the scene needs the room.
-  useEffect(() => {
-    if (window.innerWidth < 1024) setOpen(false);
-  }, []);
-
   const toggle = (next: Exclude<Section, null>) => setSection((current) => (current === next ? null : next));
 
+  return (
+    <>
+      <div className="space-y-2 border-t border-white/10 px-3 py-3">
+        <div className="space-y-1">
+          <span className="block text-[9px] tracking-[0.2em] text-zinc-500">DRAG ACTION</span>
+          <div
+            role="group"
+            aria-label="Drag action"
+            className="grid grid-cols-2 overflow-hidden rounded border border-white/10"
+          >
+            {(['draw', 'gravity'] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={mode === value}
+                onClick={() => hud.setMode(value)}
+                className={`px-2 py-1.5 text-[10px] tracking-[0.16em] transition-colors [@media(pointer:coarse)]:py-2.5 ${FOCUS_RING} ${mode === value ? 'bg-amber-400/10 text-amber-200' : 'text-zinc-500 hover:text-zinc-200'
+                  }`}
+              >
+                {value.toUpperCase()}
+              </button>
+            ))}
+          </div>
+          <p className="text-[9px] leading-snug text-zinc-600">Right-drag always opens a gravity well.</p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => hud.clearSky()}
+          disabled={!settings.drawing}
+          className={`w-full rounded border border-white/10 px-3 py-1.5 text-[10px] tracking-[0.2em] text-zinc-300 transition-colors hover:border-zinc-500/80 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-white/10 disabled:hover:text-zinc-300 [@media(pointer:coarse)]:min-h-[40px] ${FOCUS_RING}`}
+        >
+          CLEAR SKY
+        </button>
+      </div>
+
+      <AccordionRow
+        id={`${idPrefix}-missions`}
+        open={section === 'missions'}
+        onToggle={() => toggle('missions')}
+        label="MISSIONS"
+        trailing={
+          <span className="flex items-center gap-1" aria-label={`${unlocked.length} of ${MISSIONS.length} unlocked`}>
+            {MISSIONS.map((mission) => (
+              <span
+                key={mission.id}
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 rounded-[1px] ${unlocked.includes(mission.id) ? 'bg-amber-300' : 'bg-zinc-700'}`}
+              />
+            ))}
+          </span>
+        }
+      >
+        <MissionList />
+      </AccordionRow>
+
+      <AccordionRow
+        id={`${idPrefix}-settings`}
+        open={section === 'settings'}
+        onToggle={() => toggle('settings')}
+        label="SYS_CONFIG"
+      >
+        <SettingsList />
+      </AccordionRow>
+    </>
+  );
+}
+
+export default function ToyHud({ drawerOpen }: { drawerOpen: boolean }) {
+  const { unlocked } = useHud();
+  const [open, setOpen] = useState(true);
+
   // The info panel takes over the right side, so the sandbox steps out of the way until it is closed.
+  // (On phones the sandbox lives in the menu, so only the achievement toasts are drawn here.)
   if (drawerOpen) return <Toasts />;
 
   return (
@@ -289,7 +356,7 @@ export default function ToyHud({ drawerOpen }: { drawerOpen: boolean }) {
       <Toasts />
       <section
         aria-label="Sandbox controls"
-        className="fixed right-3 top-28 z-50 w-56 rounded-lg border border-white/10 bg-zinc-950/60 text-[11px] backdrop-blur-md lg:right-4 lg:top-[4.5rem] lg:w-60"
+        className="fixed right-4 top-[4.5rem] z-50 hidden w-60 rounded-lg border border-white/10 bg-zinc-950/60 text-[11px] backdrop-blur-md lg:block"
       >
         <button
           type="button"
@@ -313,68 +380,7 @@ export default function ToyHud({ drawerOpen }: { drawerOpen: boolean }) {
         </button>
 
         <div id="sandbox-body" hidden={!open} className="max-h-[calc(100dvh-10rem)] overflow-y-auto overscroll-contain">
-          <div className="space-y-2 border-t border-white/10 px-3 py-3">
-            <div className="space-y-1">
-              <span className="block text-[9px] tracking-[0.2em] text-zinc-500">DRAG ACTION</span>
-              <div
-                role="group"
-                aria-label="Drag action"
-                className="grid grid-cols-2 overflow-hidden rounded border border-white/10"
-              >
-                {(['draw', 'gravity'] as const).map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={mode === value}
-                    onClick={() => hud.setMode(value)}
-                    className={`px-2 py-1.5 text-[10px] tracking-[0.16em] transition-colors ${FOCUS_RING} ${mode === value ? 'bg-amber-400/10 text-amber-200' : 'text-zinc-500 hover:text-zinc-200'
-                      }`}
-                  >
-                    {value.toUpperCase()}
-                  </button>
-                ))}
-              </div>
-              <p className="text-[9px] leading-snug text-zinc-600">Right-drag always opens a gravity well.</p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => hud.clearSky()}
-              disabled={!settings.drawing}
-              className={`w-full rounded border border-white/10 px-3 py-1.5 text-[10px] tracking-[0.2em] text-zinc-300 transition-colors hover:border-zinc-500/80 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-white/10 disabled:hover:text-zinc-300 ${FOCUS_RING}`}
-            >
-              CLEAR SKY
-            </button>
-          </div>
-
-          <AccordionRow
-            id="sandbox-missions"
-            open={section === 'missions'}
-            onToggle={() => toggle('missions')}
-            label="MISSIONS"
-            trailing={
-              <span className="flex items-center gap-1" aria-label={`${unlocked.length} of ${MISSIONS.length} unlocked`}>
-                {MISSIONS.map((mission) => (
-                  <span
-                    key={mission.id}
-                    aria-hidden="true"
-                    className={`h-1.5 w-1.5 rounded-[1px] ${unlocked.includes(mission.id) ? 'bg-amber-300' : 'bg-zinc-700'}`}
-                  />
-                ))}
-              </span>
-            }
-          >
-            <MissionList />
-          </AccordionRow>
-
-          <AccordionRow
-            id="sandbox-settings"
-            open={section === 'settings'}
-            onToggle={() => toggle('settings')}
-            label="SYS_CONFIG"
-          >
-            <SettingsList />
-          </AccordionRow>
+          <SandboxContent idPrefix="sandbox" />
         </div>
       </section>
     </>

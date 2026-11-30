@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { clampSheet, drawerSheet, loadSheet, saveSheet, SHEET_DEFAULT } from '@/lib/drawerSheet';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
@@ -55,7 +56,7 @@ function ExternalLink({
       target="_blank"
       rel="noopener noreferrer"
       aria-label={`${label} (opens in a new tab)`}
-      className={`rounded border border-zinc-600/70 bg-zinc-800/50 px-3 py-1.5 text-[11px] tracking-[0.16em] text-zinc-200 transition-colors hover:bg-zinc-700/70 ${FOCUS_RING}`}
+      className={`rounded border border-zinc-600/70 bg-zinc-800/50 px-3 py-1.5 text-[11px] tracking-[0.16em] text-zinc-200 [@media(pointer:coarse)]:min-h-[40px] [@media(pointer:coarse)]:py-2.5 transition-colors hover:bg-zinc-700/70 ${FOCUS_RING}`}
     >
       {children}
     </a>
@@ -87,7 +88,7 @@ function ProjectCard({ project, index, selected, onFocus }: ProjectCardProps) {
     <article
       ref={ref}
       aria-current={selected ? 'true' : undefined}
-      className={`rounded-lg border p-4 transition-colors ${selected ? 'border-zinc-400/60 bg-zinc-800/40' : 'border-white/10 bg-zinc-900/40'
+      className={`rounded-lg border p-[clamp(8px,2.6vw,16px)] transition-colors ${selected ? 'border-zinc-400/60 bg-zinc-800/40' : 'border-white/10 bg-zinc-900/40'
         }`}
     >
       <div className="flex items-start justify-between gap-3">
@@ -95,7 +96,7 @@ function ProjectCard({ project, index, selected, onFocus }: ProjectCardProps) {
           <p className="text-[10px] tracking-[0.22em] text-zinc-400">
             {`MISSION ${String(index + 1).padStart(2, '0')}`}
           </p>
-          <h3 className="mt-1 text-base font-semibold text-zinc-100">{project.title}</h3>
+          <h3 className="mt-0.5 text-[clamp(11px,3.2vw,16px)] font-semibold leading-tight text-zinc-100">{project.title}</h3>
         </div>
         {project.logo && (
           // eslint-disable-next-line @next/next/no-img-element
@@ -109,8 +110,8 @@ function ProjectCard({ project, index, selected, onFocus }: ProjectCardProps) {
           />
         )}
       </div>
-      <p className="mt-1 text-sm text-zinc-300">{project.tagline}</p>
-      <p className="mt-2 text-xs leading-relaxed text-zinc-400">{project.description}</p>
+      <p className="mt-1 text-[clamp(10px,2.9vw,12px)] text-zinc-300 lg:text-sm">{project.tagline}</p>
+      <p className="mt-2 text-[clamp(9px,2.5vw,11px)] leading-snug text-zinc-400 lg:text-xs">{project.description}</p>
 
       <dl className="mt-3 grid grid-cols-3 gap-2">
         {project.metrics.map((metric) => (
@@ -137,7 +138,7 @@ function ProjectCard({ project, index, selected, onFocus }: ProjectCardProps) {
           type="button"
           onClick={onFocus}
           aria-pressed={selected}
-          className={`rounded border px-3 py-1.5 text-[11px] tracking-[0.16em] transition-colors ${FOCUS_RING} ${selected
+          className={`rounded border px-3 py-1.5 text-[11px] tracking-[0.16em] [@media(pointer:coarse)]:min-h-[40px] transition-colors ${FOCUS_RING} ${selected
               ? 'border-zinc-300/70 bg-zinc-200/90 text-zinc-900'
               : 'border-zinc-600/70 text-zinc-200 hover:bg-zinc-700/70'
             }`}
@@ -212,11 +213,11 @@ function AboutBody() {
   return (
     <div className="space-y-4">
       <div>
-        <p className="text-base font-semibold text-zinc-100">{profile.name}</p>
-        <p className="text-sm text-zinc-300">{profile.role}</p>
+        <p className="text-[clamp(11px,3.2vw,16px)] font-semibold text-zinc-100">{profile.name}</p>
+        <p className="text-[clamp(10px,2.9vw,12px)] text-zinc-300 lg:text-sm">{profile.role}</p>
       </div>
       {about.summary.map((paragraph) => (
-        <p key={paragraph} className="text-sm leading-relaxed text-zinc-400">
+        <p key={paragraph} className="text-[clamp(10px,2.7vw,12px)] leading-snug text-zinc-400 lg:text-sm">
           {paragraph}
         </p>
       ))}
@@ -242,7 +243,7 @@ function ContactBody() {
         <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
         {profile.status}
       </p>
-      <p className="text-sm leading-relaxed text-zinc-400">
+      <p className="text-[clamp(10px,2.7vw,12px)] leading-snug text-zinc-400 lg:text-sm">
         Have a system to build, a product to ship or a hard performance problem? Open a channel -
         I reply within a day.
       </p>
@@ -300,19 +301,58 @@ export default function ContentDrawer({
 
   const node = activeSection === 'overview' ? null : nodesById[activeSection];
 
+  // Phone bottom-sheet height (fraction of the screen), draggable via the grab bar.
+  const [sheetFrac, setSheetFrac] = useState(SHEET_DEFAULT);
+  useEffect(() => {
+    setSheetFrac(loadSheet());
+  }, []);
+  const dragging = useRef(false);
+  const onGrabDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    dragging.current = true;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onGrabMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragging.current) return;
+    const v = clampSheet((window.innerHeight - e.clientY) / window.innerHeight);
+    drawerSheet.frac = v;
+    setSheetFrac(v);
+  };
+  const onGrabEnd = () => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    saveSheet(drawerSheet.frac);
+  };
+
   return (
     <AnimatePresence>
       {node && (
         <motion.aside
           key="content-drawer"
+          style={{ ['--sheet-top' as string]: `${(1 - sheetFrac) * 100}dvh` }}
           aria-label={`${node.label} panel`}
           initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 28 }}
           animate={{ opacity: 1, y: 0 }}
           exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 28 }}
           transition={{ duration: reduceMotion ? 0 : 0.35, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed inset-x-3 bottom-3 top-[50vh] z-40 flex flex-col overflow-hidden rounded-xl border border-white/10 bg-zinc-950/70 shadow-[0_0_60px_-20px_rgba(212,212,216,0.18)] backdrop-blur-xl lg:inset-x-auto lg:bottom-4 lg:right-4 lg:top-[4.5rem] lg:w-[30rem]"
+          className="fixed inset-x-3 bottom-3 top-[var(--sheet-top,64dvh)] z-40 flex flex-col overflow-hidden rounded-xl border border-white/10 bg-zinc-950/70 shadow-[0_0_60px_-20px_rgba(212,212,216,0.18)] backdrop-blur-xl lg:inset-x-auto lg:bottom-4 lg:right-4 lg:top-[4.5rem] lg:w-[30rem] [@media(orientation:landscape)_and_(max-height:500px)]:inset-x-auto [@media(orientation:landscape)_and_(max-height:500px)]:bottom-2 [@media(orientation:landscape)_and_(max-height:500px)]:right-3 [@media(orientation:landscape)_and_(max-height:500px)]:top-14 [@media(orientation:landscape)_and_(max-height:500px)]:w-[min(22rem,48vw)]"
         >
-          <div className="flex items-center justify-between border-b border-white/10 bg-zinc-900/40 px-4 py-3">
+          <div
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Drag to resize panel"
+            onPointerDown={onGrabDown}
+            onPointerMove={onGrabMove}
+            onPointerUp={onGrabEnd}
+            onPointerCancel={onGrabEnd}
+            onDoubleClick={() => {
+              saveSheet(SHEET_DEFAULT);
+              setSheetFrac(SHEET_DEFAULT);
+            }}
+            className="flex h-6 shrink-0 cursor-row-resize touch-none items-center justify-center bg-zinc-900/40 lg:hidden [@media(orientation:landscape)_and_(max-height:500px)]:hidden"
+          >
+            <span className="h-1 w-10 rounded-full bg-zinc-500/70" />
+          </div>
+          <div className="flex items-center justify-between border-b border-white/10 bg-zinc-900/40 px-3 py-2 lg:px-4 lg:py-3">
             <div className="flex items-center gap-2.5">
               <span
                 aria-hidden="true"
@@ -327,13 +367,13 @@ export default function ContentDrawer({
               type="button"
               onClick={onClose}
               aria-label="Close panel"
-              className={`rounded border border-white/10 px-2 py-1 text-[10px] tracking-[0.18em] text-zinc-400 transition-colors hover:border-zinc-500/80 hover:text-zinc-200 ${FOCUS_RING}`}
+              className={`rounded border border-white/10 px-2 py-1 text-[10px] tracking-[0.18em] text-zinc-400 [@media(pointer:coarse)]:min-h-[40px] [@media(pointer:coarse)]:px-3 transition-colors hover:border-zinc-500/80 hover:text-zinc-200 ${FOCUS_RING}`}
             >
               ESC &#10005;
             </button>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-[clamp(8px,2.6vw,12px)]">
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
                 key={node.id}
